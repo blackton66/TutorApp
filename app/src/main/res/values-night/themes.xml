@@ -1,0 +1,27 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="app_background">#10161C</color>
+    <color name="card_background">#1A222B</color>
+    <color name="tab_background">#1A222B</color>
+    <color name="tab_selected_text">#64B5F6</color>
+    <color name="tab_unselected_text">#7A8B99</color>
+    <color name="text_primary">#E8EEF4</color>
+    <color name="text_secondary">#9AAAB8</color>
+    <color name="field_background">#232D38</color>
+    <color name="divider">#2C3844</color>
+
+    <color name="accent">#64B5F6</color>
+    <color name="group_card_background">#2A2135</color>
+    <color name="group_accent">#CE93D8</color>
+
+    <color name="status_success_bg">#1B3326</color>
+    <color name="status_danger_bg">#3A2124</color>
+    <color name="status_warn_bg">#3A2F1C</color>
+    <color name="status_success_text">#81C784</color>
+    <color name="status_danger_text">#EF9A9A</color>
+    <color name="status_warn_text">#FFCC80</color>
+
+    <color name="dot_single">#64B5F6</color>
+    <color name="dot_group">#CE93D8</color>
+    <color name="dot_done">#81C784</color>
+</resources>

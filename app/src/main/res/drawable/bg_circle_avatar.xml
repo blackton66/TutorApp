@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    
+    <!-- Белый фон -->
+    <solid android:color="#FFFFFF" />
+    
+    <!-- Размер не важен, так как ImageView сам обрежет контент, 
+         но можно добавить обводку -->
+    <stroke android:width="1dp" android:color="#EEEEEE" />
+</shape>

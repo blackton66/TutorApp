@@ -1,0 +1,565 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/app_background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/btnSettingsBack"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="‹ Назад"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:textColor="@color/tab_selected_text"
+            android:paddingVertical="8dp"
+            android:paddingEnd="16dp"
+            android:background="?attr/selectableItemBackground"
+            android:layout_marginBottom="12dp" />
+
+        <!-- 1. ОФОРМЛЕНИЕ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerAppearance" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎨 Оформление" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Тема приложения" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyAppearance" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <RadioGroup android:id="@+id/rgThemeMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                        <RadioButton android:id="@+id/rbThemeLight" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="☀️ Дневная" android:textSize="16sp" android:textColor="@color/text_primary" />
+                        <RadioButton android:id="@+id/rbThemeDark" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🌙 Ночная" android:textSize="16sp" android:textColor="@color/text_primary" />
+                        <RadioButton android:id="@+id/rbThemeSystem" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📱 Как в системе" android:textSize="16sp" android:textColor="@color/text_primary" />
+                    </RadioGroup>
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 2. ЗАНЯТИЯ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerLessons" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📚 Занятия" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Автопроведение и правило отмены" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyLessons" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Автопроведение занятий" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchAutoConduct" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <RadioGroup android:id="@+id/rgConductMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="10dp">
+                        <RadioButton android:id="@+id/rbConductAuto" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✅ Проводить и списывать автоматически" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <RadioButton android:id="@+id/rbConductNotify" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔔 Только спрашивать пушем" android:textSize="15sp" android:textColor="@color/text_primary" />
+                    </RadioGroup>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Когда обрабатывать занятие:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <Spinner android:id="@+id/spinnerAutoDelay" android:layout_width="match_parent" android:layout_height="48dp" android:background="@color/field_background" android:paddingStart="12dp" android:layout_marginBottom="12dp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Сообщать в мессенджеры о проведении" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchNotifyOnConduct" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <Button android:id="@+id/btnRunAutoConduct" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="▶️ Проверить сейчас" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvAutoConductStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Автопроведение выключено" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider" android:layout_marginTop="14dp" android:layout_marginBottom="14dp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Правило бесплатной отмены" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchCancelRule" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Отмена позже этого срока тарифицируется:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvCancelHoursValue" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="24 ч (1 сут.)" android:textSize="22sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="10dp" />
+                    <LinearLayout android:id="@+id/rowCancelPresets" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="10dp" />
+                    <Button android:id="@+id/btnCustomCancelHours" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Ввести своё число часов" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 3. АБОНЕМЕНТЫ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerSubscription" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎫 Абонементы" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Срок действия и пакеты" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodySubscription" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ограничивать срок абонемента" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchExpiry" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Срок по умолчанию:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvValidityDays" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="30 дней" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnSetValidityDays" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить срок" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="14dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Предупреждать об истечении:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvWarnDays" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="за 5 дн." android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnSetWarnDays" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="14dp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Сжигать неиспользованные занятия" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBurnExpired" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider" android:layout_marginTop="14dp" android:layout_marginBottom="14dp" />
+                    <Button android:id="@+id/btnManagePackages" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🎫 Управление пакетами" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnCheckSubscriptions" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="▶️ Проверить абонементы сейчас" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvSubscriptionStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Абонементы бессрочные" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 4. СТАВКИ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerPrices" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💰 Ставки" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="История цен по датам" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyPrices" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ставка действует с даты" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchPriceHistory" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvPriceStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ставка привязывается к дате занятия" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnRecalcPrices" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔄 Пересчитать будущие занятия" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Изменить ставку: меню ученика → «Изменить ставку». Прошлые занятия сохранят свою стоимость." android:textSize="12sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 5. ЖУРНАЛ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerJournal" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📖 Журнал занятий" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Темы, ДЗ, оценки" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyJournal" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Вести журнал занятий" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchJournal" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Оценки за занятие" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchJournalGrades" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Автоотправка ДЗ после занятия" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchJournalAutoSend" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="ДЗ в напоминании перед уроком" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchJournalInReminder" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvJournalStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Журнал выключен" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 6. ОНЛАЙН-ЗАПИСЬ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerBooking" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🗓 Онлайн-запись" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Свободные слоты и заявки" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyBooking" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Разрешить запись на слоты" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBooking" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Подтверждать заявки автоматически" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBookingAutoConfirm" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Длительность слота:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvBookingSlot" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="60 мин" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnBookingSlot" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="12dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Буфер между занятиями:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvBookingBuffer" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="15 мин" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnBookingBuffer" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="12dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Горизонт записи:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvBookingAhead" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="за 12 ч, на 14 дн. вперёд" android:textSize="16sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnBookingAhead" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnBookingHours" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🕐 Рабочие часы по дням" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnBookingRequests" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📋 Заявки и свободные слоты" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvBookingStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Онлайн-запись выключена" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 7. ИНТЕРФЕЙС -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerInterface" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="↩️ Интерфейс" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Отмена действий и ожидание" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyInterface" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Кнопка «Вернуть» после действий" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchUndo" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Время на возврат:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvUndoSeconds" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="6 сек" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnSetUndoSeconds" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить время" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="14dp" />
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider" android:layout_marginBottom="14dp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Лист ожидания слотов" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchWaitlist" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Автопредложение слота ученику" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchWaitlistOffer" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+	        <!-- 8. ОТЧЁТЫ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerReports" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📊 Отчёты" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Состав карточки и выгрузка CSV" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyReports" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Блоки в отчёте для родителей:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="8dp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Данные ученика и родителя" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepContacts" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Обе ставки (соло и группа)" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepPrices" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Абонемент и срок" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepSubscription" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Финансы и баланс" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepFinance" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Последнее занятие, тема, ДЗ" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepLastLesson" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ближайшие занятия" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepUpcoming" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Статистика посещаемости" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepStats" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Скрывать финансы от ученика" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/swRepHideFinance" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider" android:layout_marginTop="14dp" android:layout_marginBottom="14dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Период CSV-отчёта:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <Spinner android:id="@+id/spinnerReportPeriod" android:layout_width="match_parent" android:layout_height="48dp" android:background="@color/field_background" android:paddingStart="12dp" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnExportCsv" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📤 Отправить отчёт (CSV)" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="14dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Опасная зона" android:textSize="13sp" android:textStyle="bold" android:textColor="#D32F2F" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnClearPayments" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🧹 Очистить все платежи" android:backgroundTint="#B0BEC5" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvReportsStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Отчёт откроется в Excel" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 9. УВЕДОМЛЕНИЯ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerNotifications" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔔 Уведомления" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Пуши на телефоне" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyNotifications" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Показывать уведомления" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchNotifications" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 10. СИНХРОНИЗАЦИЯ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerSync" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="☁️ Синхронизация" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Облако, очередь, конфликты" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodySync" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Автосинхронизация (раз в час)" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchCloudSync" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Фиксировать конфликты версий" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchConflictDetection" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Удалять в облаке вместе с учеником" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchCascadeDelete" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvSyncQueueStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="В очереди: 0" android:textSize="13sp" android:textColor="@color/text_secondary" android:background="@color/field_background" android:padding="12dp" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnForceSync" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔄 Отправить очередь сейчас" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnResolveConflicts" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Конфликтов нет" android:backgroundTint="#EF8C00" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnEnqueueAll" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📤 Отправить все данные" android:backgroundTint="#607D8B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnRetryFailed" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="♻️ Повторить неудачные" android:backgroundTint="#EF8C00" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnPurgeCloud" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🗑 Очистить удалённые в облаке" android:backgroundTint="#B0BEC5" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Изменения сохраняются локально сразу и уходят в облако при появлении сети. Ретраи: 1 мин → 5 мин → 15 мин → 1 ч → 6 ч → 24 ч." android:textSize="12sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 11. TELEGRAM -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerTelegram" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="✈️ Telegram" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Отчёты, сводки, оплата" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyTelegram" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Включить Telegram" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchTgEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Копия каждого отчёта мне" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchTgCopyToTutor" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Еженедельная сводка должников" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchTgWeekly" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="10dp">
+                        <Spinner android:id="@+id/spinnerWeeklyDay" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:background="@color/field_background" android:paddingStart="12dp" android:layout_marginEnd="8dp" />
+                        <Spinner android:id="@+id/spinnerWeeklyHour" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:background="@color/field_background" android:paddingStart="12dp" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Кнопка «Оплатил» в сообщениях" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchTgPaidButton" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Токен бота (от @BotFather)" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <EditText android:id="@+id/inputTgToken" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="123456789:AAH..." android:textSize="14sp" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:inputType="textVisiblePassword" android:background="@color/field_background" android:padding="12dp" android:layout_marginBottom="12dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ваш Chat ID" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <EditText android:id="@+id/inputTgChatId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="например 123456789" android:textSize="14sp" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:inputType="text" android:background="@color/field_background" android:padding="12dp" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnTgCheck" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="1️⃣ Проверить токен" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnTgDetectChat" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="2️⃣ Определить chat_id" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnTgTest" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="3️⃣ Тестовое сообщение" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnTgSendDebtors" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📋 Сводка должников сейчас" android:backgroundTint="#EF8C00" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvTgStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Настройте бота по шагам 1–2–3" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 12. MAX -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerMax" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🅼 MAX" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Российский мессенджер" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyMax" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Включить MAX" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchMaxEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Копия каждого отчёта мне" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchMaxCopyToTutor" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Еженедельная сводка" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchMaxWeekly" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Кнопка «Оплатил» в сообщениях" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchMaxPaidButton" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Токен бота MAX" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <EditText android:id="@+id/inputMaxToken" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="токен из настроек бота" android:textSize="14sp" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:inputType="textVisiblePassword" android:background="@color/field_background" android:padding="12dp" android:layout_marginBottom="12dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ваш MAX user_id" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <EditText android:id="@+id/inputMaxUserId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="например 123456789" android:textSize="14sp" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:inputType="text" android:background="@color/field_background" android:padding="12dp" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnMaxCheck" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="1️⃣ Проверить токен" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnMaxDetectId" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="2️⃣ Определить мой ID" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnMaxTest" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="3️⃣ Тестовое сообщение" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnMaxPollNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔄 Проверить привязки и оплаты" android:backgroundTint="#607D8B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvMaxStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Настройте бота по шагам 1–2–3" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 13. БЕЗОПАСНОСТЬ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerSecurity" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔒 Безопасность" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PIN и биометрия" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodySecurity" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Запрашивать PIN при входе" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchAppLock" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Вход по отпечатку / лицу" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBiometric" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="PIN-код (4–8 цифр)" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <EditText android:id="@+id/inputPin" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="••••" android:textSize="14sp" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:inputType="numberPassword" android:background="@color/field_background" android:padding="12dp" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnSavePin" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="💾 Сохранить PIN" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvSecurityStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Блокировка выключена" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 14. ВИДЖЕТ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerWidget" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📌 Виджет" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="На рабочем столе" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyWidget" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Включить виджет" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchWidget" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Что показывать:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <Spinner android:id="@+id/spinnerWidgetMode" android:layout_width="match_parent" android:layout_height="48dp" android:background="@color/field_background" android:paddingStart="12dp" android:layout_marginBottom="12dp" />
+                    <Button android:id="@+id/btnRefreshWidget" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔄 Обновить виджет" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvWidgetStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Добавьте виджет через меню рабочего стола" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 15. БЭКАП -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💾 Бэкап и импорт" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Автокопии, JSON, CSV" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Автобэкап раз в сутки" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchAutoBackup" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Копировать в облако Supabase" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBackupCloud" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Присылать файлом в Telegram" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBackupMessenger" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Только на зарядке" android:textSize="15sp" android:textColor="@color/text_primary" />
+                        <androidx.appcompat.widget.SwitchCompat android:id="@+id/switchBackupCharging" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Сколько копий хранить:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvBackupKeep" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="7 копий" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnBackupKeep" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="12dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Час запуска:" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="4dp" />
+                    <TextView android:id="@+id/tvBackupHour" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="в 3:00" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:background="@color/field_background" android:padding="10dp" android:textColor="@color/accent" android:layout_marginBottom="6dp" />
+                    <Button android:id="@+id/btnBackupHour" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✏️ Изменить" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="12dp" />
+                    <TextView android:id="@+id/tvAutoBackupStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ещё не выполнялся" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginBottom="10dp" />
+                    <Button android:id="@+id/btnBackupNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="💾 Сделать копию сейчас" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnRestoreAuto" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📂 Восстановить из автокопии" android:backgroundTint="#607D8B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider" android:layout_marginTop="14dp" android:layout_marginBottom="14dp" />
+                    <Button android:id="@+id/btnExportBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📤 Экспортировать базу (JSON)" android:backgroundTint="#2E9E5B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnImportBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📥 Импортировать бэкап (JSON)" android:backgroundTint="#EF8C00" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnImportCsv" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="📊 Импорт из ЯРепетитор / CSV" android:backgroundTint="@color/accent" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvBackupStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Бэкап не создавался" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 16. ОБСЛУЖИВАНИЕ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerMaintenance" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🧹 Обслуживание" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Проверка, очистка, восстановление" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyMaintenance" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <Button android:id="@+id/btnScanDb" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔍 Проверить базу" android:backgroundTint="#607D8B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnCleanDb" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🧹 Очистить мусор" android:backgroundTint="#EF8C00" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <Button android:id="@+id/btnSafetyCopies" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🛡 Копии перед обновлением" android:backgroundTint="#607D8B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
+                    <TextView android:id="@+id/tvMaintenanceStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Нажмите «Проверить базу»" android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- 17. О ПРИЛОЖЕНИИ -->
+        <androidx.cardview.widget.CardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" app:cardBackgroundColor="@color/card_background" app:cardCornerRadius="16dp" app:cardElevation="2dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:id="@+id/headerAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="18dp" android:background="?attr/selectableItemBackground">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ℹ️ О приложении" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Версия и описание" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodyAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="I.Tutor · версия 3.0.0" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_marginBottom="4dp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Учёт занятий и оплат репетитора.\nАбонементы, возвраты, ставки по датам, недельная сетка, лист ожидания, журнал, онлайн-запись, автобэкап, офлайн-синхронизация." android:textSize="13sp" android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <View android:layout_width="match_parent" android:layout_height="24dp" />
+    </LinearLayout>
+</ScrollView>

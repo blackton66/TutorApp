@@ -1,0 +1,148 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Повторять кажд."
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#0D2B45"
+            android:layout_marginBottom="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="20dp">
+
+            <NumberPicker
+                android:id="@+id/npInterval"
+                android:layout_width="70dp"
+                android:layout_height="110dp"
+                android:layout_marginEnd="16dp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="неделя"
+                android:textSize="18sp"
+                android:textColor="#0D2B45" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Дни повторения"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#0D2B45"
+            android:layout_marginBottom="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:layout_marginBottom="20dp">
+
+            <TextView android:id="@+id/btnMon" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Пн" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+            <TextView android:id="@+id/btnTue" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Вт" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+            <TextView android:id="@+id/btnWed" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Ср" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+            <TextView android:id="@+id/btnThu" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Чт" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+            <TextView android:id="@+id/btnFri" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Пт" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+            <TextView android:id="@+id/btnSat" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Сб" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+            <TextView android:id="@+id/btnSun" android:layout_width="38dp" android:layout_height="38dp" android:gravity="center" android:text="Вс" android:textSize="13sp" android:background="@drawable/bg_day_unselected" android:layout_margin="2dp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Окончание"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#0D2B45"
+            android:layout_marginBottom="8dp" />
+
+        <RadioGroup
+            android:id="@+id/rgEnd"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/rbNever"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Никогда"
+                android:textSize="16sp"
+                android:textColor="#1976D2" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="6dp">
+
+                <RadioButton
+                    android:id="@+id/rbDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Дата"
+                    android:textSize="16sp"
+                    android:textColor="#1976D2" />
+
+                <TextView
+                    android:id="@+id/tvEndDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="16 ноя 2026"
+                    android:textSize="15sp"
+                    android:textColor="#0D2B45"
+                    android:padding="12dp"
+                    android:background="#F1F6FB"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="6dp">
+
+                <RadioButton
+                    android:id="@+id/rbCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="После"
+                    android:textSize="16sp"
+                    android:textColor="#1976D2" />
+
+                <NumberPicker
+                    android:id="@+id/npCount"
+                    android:layout_width="70dp"
+                    android:layout_height="90dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="повторений"
+                    android:textSize="15sp"
+                    android:textColor="#0D2B45" />
+            </LinearLayout>
+        </RadioGroup>
+    </LinearLayout>
+</ScrollView>

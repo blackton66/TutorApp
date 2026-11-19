@@ -1,0 +1,37 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootLayout"
+    android:layout_width="62dp"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:paddingVertical="10dp"
+    android:paddingHorizontal="6dp"
+    android:layout_marginEnd="4dp">
+
+    <TextView
+        android:id="@+id/tvDayWeek"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Пн"
+        android:textSize="13sp"
+        android:textColor="#8FA6BC" />
+
+    <TextView
+        android:id="@+id/tvDayNum"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="17"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:textColor="#0D2B45"
+        android:layout_marginTop="3dp" />
+
+    <View
+        android:id="@+id/viewDot"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:background="#1976D2"
+        android:layout_marginTop="5dp"
+        android:visibility="invisible" />
+</LinearLayout>

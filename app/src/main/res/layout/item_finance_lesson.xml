@@ -1,0 +1,80 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="16dp"
+    android:layout_marginVertical="6dp"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="2dp"
+    app:cardBackgroundColor="@color/card_background">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="16dp"
+        android:gravity="center_vertical">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvStudentNameFinance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ученик"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:maxLines="2"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/tvLessonTimeFinance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="17.11.2026 · 18:00 · 60 мин"
+                android:textSize="13sp"
+                android:textColor="@color/text_secondary"
+                android:layout_marginTop="3dp" />
+
+            <TextView
+                android:id="@+id/tvLessonBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textSize="12sp"
+                android:textColor="#D32F2F"
+                android:visibility="gone"
+                android:layout_marginTop="2dp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvLessonAmount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="1000 ₽"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:layout_marginStart="8dp" />
+
+        <Button
+            android:id="@+id/btnLessonActionFinance"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:minWidth="90dp"
+            android:text="ПЛАН"
+            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:backgroundTint="#EF8C00"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="10dp"
+            android:layout_marginStart="10dp" />
+    </LinearLayout>
+</androidx.cardview.widget.CardView>

@@ -1,3 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Учет репетитора</string>
+    <string name="app_name">I.Tutor</string>
+    <string name="widget_description">Ближайшие 3 занятия на сегодня</string>
 </resources>

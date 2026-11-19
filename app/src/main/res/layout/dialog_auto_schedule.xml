@@ -1,0 +1,105 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="📅 Авто-расписание"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="16dp"/>
+
+        <!-- Выбор ученика/группы -->
+        <Spinner
+            android:id="@+id/spinnerAutoStudent"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@android:drawable/btn_dropdown"
+            android:layout_marginBottom="12dp" />
+
+        <!-- Время начала -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="12dp">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Время: "
+                android:textSize="16sp"/>
+            <Button
+                android:id="@+id/btnPickStartTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="15:00"
+                android:minWidth="100dp"/>
+        </LinearLayout>
+
+        <!-- Дни недели (Чекбоксы) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Дни занятий:"
+            android:textStyle="bold"
+            android:layout_marginBottom="8dp"/>
+            
+        <LinearLayout
+            android:id="@+id/daysContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="12dp">
+            <!-- Чекбоксы Пн-Вс будут добавлены программно или статично -->
+            <CheckBox android:id="@+id/checkMon" android:text="Понедельник" />
+            <CheckBox android:id="@+id/checkTue" android:text="Вторник" />
+            <CheckBox android:id="@+id/checkWed" android:text="Среда" />
+            <CheckBox android:id="@+id/checkThu" android:text="Четверг" />
+            <CheckBox android:id="@+id/checkFri" android:text="Пятница" />
+            <CheckBox android:id="@+id/checkSat" android:text="Суббота" />
+            <CheckBox android:id="@+id/checkSun" android:text="Воскресенье" />
+        </LinearLayout>
+
+        <!-- Дата окончания -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="12dp">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="До даты: "
+                android:textSize="16sp"/>
+            <Button
+                android:id="@+id/btnPickEndDate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="31.05.2026"
+                android:minWidth="120dp"/>
+        </LinearLayout>
+
+        <!-- Инфо об оплате -->
+        <TextView
+            android:id="@+id/tvPaymentInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Баланс: 0 занятий"
+            android:textColor="#673AB7"
+            android:textStyle="bold"
+            android:background="#F3E5F5"
+            android:padding="8dp"
+            android:layout_marginBottom="12dp"/>
+
+    </LinearLayout>
+</ScrollView>
