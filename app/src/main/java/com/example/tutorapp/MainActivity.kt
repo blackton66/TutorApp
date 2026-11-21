@@ -48,6 +48,23 @@ class MainActivity : AppCompatActivity() {
         applyThemeColors()
         requestNotificationPermission()
         BackgroundTasks.applyAll(this)
+        BookingSync.kickoff(this)
+        SyncQueueManager.appContext = applicationContext
+        RealtimeManager.start(this)
+        RealtimeManager.onRemoteChanged = {
+            runOnUiThread {
+                val current = supportFragmentManager.fragments
+                    .lastOrNull { it.isAdded && it.view != null }
+                if (current != null &&
+                    current !is SettingsFragment &&
+                    current !is androidx.fragment.app.DialogFragment
+                ) {
+                    supportFragmentManager.beginTransaction()
+                        .detach(current).attach(current)
+                        .commitAllowingStateLoss()
+                }
+            }
+        }
 
         findViewById<ImageView>(R.id.btnHeaderSettings).setOnClickListener { openSettings() }
 

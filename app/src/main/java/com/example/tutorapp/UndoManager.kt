@@ -19,7 +19,6 @@ object UndoManager {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val pending = mutableMapOf<String, Job>()
 
-    /** Удалить занятие с отменой. */
     fun deleteLesson(
         activity: Activity, db: AppDatabase, lesson: LessonEntity,
         label: String, onDone: () -> Unit
@@ -56,7 +55,6 @@ object UndoManager {
         }
     }
 
-    /** Удалить платёж с отменой. */
     fun deletePayment(
         activity: Activity, db: AppDatabase, payment: PaymentEntity, onDone: () -> Unit
     ) {
@@ -96,7 +94,6 @@ object UndoManager {
         }
     }
 
-    /** Удалить ученика каскадно, с возможностью вернуть всё. */
     fun deleteStudent(
         activity: Activity, db: AppDatabase, student: StudentEntity, onDone: () -> Unit
     ) {
@@ -105,7 +102,6 @@ object UndoManager {
         val seconds = AppSettings.undoSeconds(ctx) + 3
 
         scope.launch {
-            // каскад: помечаем ученика, его занятия и платежи + очередь в облако
             SyncQueueManager.enqueueStudentCascade(ctx, db, student.id)
             db.studentDao().markDeleted(student.id, SyncQueueManager.nowIso())
 
@@ -126,7 +122,7 @@ object UndoManager {
         scheduleHardDelete(key, seconds) {
             db.lessonDao().deleteSoloLessonsOfStudent(student.id)
             db.paymentDao().deleteByStudent(student.id)
-            db.priceHistoryDao().deleteByStudent(student.id)
+            // price_history НЕ удаляем: Undo должен вернуть ставки
             db.waitlistDao().deleteByStudent(student.id)
             db.studentDao().deleteById(student.id)
         }

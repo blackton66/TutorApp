@@ -210,7 +210,6 @@ object UiKit {
         if (v % 1.0 == 0.0) "${v.toInt()} ₽" else String.format("%.2f ₽", v)
 
     fun humanDate(iso: String): String {
-        val p = iso.split("-")
-        return if (p.size == 3) "${p[2]}.${p[1]}.${p[0]}" else iso
+        return DateFmt.date(iso)
     }
 }

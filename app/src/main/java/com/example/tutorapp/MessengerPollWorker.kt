@@ -9,9 +9,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Опрос Telegram и MAX:
- *  — кнопка «Оплатил» (callback)
- *  — команда привязки /link КОД
+ * Опрос Telegram и MAX: кнопка «Оплатил» и команда /link КОД.
+ * Все мутации кладутся в очередь синхронизации.
  */
 class MessengerPollWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
@@ -20,6 +19,7 @@ class MessengerPollWorker(context: Context, params: WorkerParameters) :
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        SyncQueueManager.appContext = ctx
         val db = AppDatabase.getDatabase(ctx)
         if (TelegramNotifier.isEnabled(ctx)) pollTelegram(ctx, db)
         if (MaxNotifier.isEnabled(ctx)) pollMax(ctx, db)
@@ -103,7 +103,6 @@ class MessengerPollWorker(context: Context, params: WorkerParameters) :
     }
 
     // ==================== ОБЩЕЕ ====================
-
     /** paid|studentId|count|amount */
     private suspend fun handlePaidPayload(
         ctx: Context, db: AppDatabase, data: String,
@@ -123,8 +122,8 @@ class MessengerPollWorker(context: Context, params: WorkerParameters) :
         val marker = "PAY-$studentId-${parts[3]}-${today()}"
         if (db.paymentDao().getPaymentsByStudentOnce(studentId).any { it.comment.contains(marker) }) return false
 
-        val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
-        db.paymentDao().insert(
+        val now = SyncQueueManager.nowIso()
+        val pid = db.paymentDao().insert(
             PaymentEntity(
                 studentId = studentId, amount = amount, lessonsCount = count,
                 type = TopUpDialog.TYPE_TRANSFER, date = today(),
@@ -132,19 +131,22 @@ class MessengerPollWorker(context: Context, params: WorkerParameters) :
                 updatedAt = now
             )
         )
+        db.paymentDao().getById(pid)?.let { SyncQueueManager.enqueuePayment(db, it) }
         BalanceCalculator.recalculate(db, student)
         TodayWidgetProvider.refreshAll(ctx)
 
+        // остаток берём ПОСЛЕ пересчёта
+        val fresh = db.studentDao().getStudentById(studentId) ?: student
         val confirm = "✅ <b>Оплата принята</b>\n\n" +
-                "Ученик: ${TelegramNotifier.esc(student.fullName())}\n" +
+                "Ученик: ${TelegramNotifier.esc(fresh.fullName())}\n" +
                 "Сумма: <b>${UiKit.money(amount)}</b>\nЗанятий: $count\n" +
-                "Отметил: ${TelegramNotifier.esc(who)}\n\nОстаток: ${student.remainingLessons()} зан."
+                "Отметил: ${TelegramNotifier.esc(who)}\n\nОстаток: ${fresh.remainingLessons()} зан."
         if (chatId.isNotBlank()) {
             if (channel == "tg") TelegramNotifier.sendTo(ctx, listOf(chatId), confirm)
             else MaxNotifier.sendTo(ctx, listOf(chatId), confirm)
         }
         MessengerDispatcher.sendToTutor(ctx,
-            "💰 <b>Оплата через мессенджер</b>\n\n${TelegramNotifier.esc(student.fullName())}: " +
+            "💰 <b>Оплата через мессенджер</b>\n\n${TelegramNotifier.esc(fresh.fullName())}: " +
                     "${UiKit.money(amount)} за $count зан.\nОтметил: ${TelegramNotifier.esc(who)}")
         Log.d(TAG, "оплата записана: $studentId $amount")
         return true
@@ -171,7 +173,7 @@ class MessengerPollWorker(context: Context, params: WorkerParameters) :
             return
         }
         val student = db.studentDao().getStudentById(studentId) ?: return
-        val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
+        val now = SyncQueueManager.nowIso()
 
         val updated = when {
             channel == "tg" && role == "parent" -> student.copy(parentTelegramChatId = chatId, updatedAt = now)
@@ -180,6 +182,7 @@ class MessengerPollWorker(context: Context, params: WorkerParameters) :
             else -> student.copy(studentMaxChatId = chatId, updatedAt = now)
         }
         db.studentDao().updateStudent(updated)
+        SyncQueueManager.enqueueStudent(db, updated)
         store.consume(code)
 
         val roleLabel = if (role == "parent") "родитель" else "ученик"

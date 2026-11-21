@@ -181,7 +181,11 @@ object ConflictResolver {
             setTextColor(UiKit.textHint(context))
             setPadding(0, 0, 0, dp(12))
         })
-
+        val remoteAuthor = remote.optString("updated_by", "")
+        card.addView(UiKit.infoRow(context, "Автор локальной версии", DeviceIdentity.tag(context)))
+        if (remoteAuthor.isNotBlank()) {
+            card.addView(UiKit.infoRow(context, "Автор облачной версии", remoteAuthor))
+        }
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -414,7 +418,5 @@ object ConflictResolver {
         }
     }
 
-    private fun fmtTime(iso: String): String = try {
-        iso.replace("T", " ").take(16)
-    } catch (e: Exception) { iso }
+    private fun fmtTime(iso: String): String = DateFmt.dateTime(iso)
 }

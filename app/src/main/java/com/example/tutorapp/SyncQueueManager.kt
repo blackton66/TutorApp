@@ -2,17 +2,26 @@ package com.example.tutorapp
 
 import android.content.Context
 import android.util.Log
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
- * Офлайн-очередь операций с ретраями и каскадным удалением.
+ * Офлайн-очередь операций с ретраями, каскадом и мгновенным пушем.
  */
 object SyncQueueManager {
 
     private const val TAG = "SyncQueue"
+
+    /** Заполняется в MainActivity.onCreate. */
+    var appContext: Context? = null
 
     private val BACKOFF_MS = longArrayOf(
         60_000L, 300_000L, 900_000L, 3_600_000L, 21_600_000L, 86_400_000L
@@ -21,6 +30,19 @@ object SyncQueueManager {
 
     fun nowIso(): String =
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
+
+    /** Мгновенный пуш с дебаунсом 1 с (REPLACE склеивает серию мутаций). */
+    fun pushNow() {
+        val ctx = appContext ?: return
+        val prefs = ctx.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("cloud_sync_enabled", false)) return
+        if (!SupabaseClient.isConfigured()) return
+        val req = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setInitialDelay(1, TimeUnit.SECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("push_now", ExistingWorkPolicy.REPLACE, req)
+    }
 
     // ================= JSON =================
 
@@ -89,7 +111,7 @@ object SyncQueueManager {
         put("updated_at", p.updatedAt.ifBlank { nowIso() })
     }
 
-    // ================= ПОСТАНОВКА В ОЧЕРЕДЬ =================
+    // ================= ПОСТАНОВКА =================
 
     suspend fun enqueueStudent(db: AppDatabase, student: StudentEntity) {
         if (student.id <= 0) return
@@ -103,6 +125,7 @@ object SyncQueueManager {
                 createdAt = System.currentTimeMillis()
             )
         )
+        pushNow()
     }
 
     suspend fun enqueueLesson(db: AppDatabase, lesson: LessonEntity) {
@@ -117,6 +140,7 @@ object SyncQueueManager {
                 createdAt = System.currentTimeMillis()
             )
         )
+        pushNow()
     }
 
     suspend fun enqueuePayment(db: AppDatabase, payment: PaymentEntity) {
@@ -131,9 +155,10 @@ object SyncQueueManager {
                 createdAt = System.currentTimeMillis()
             )
         )
+        ReceiptManager.maybeSend(appContext, db, payment)
+        pushNow()
     }
 
-    /** Каскадное удаление ученика: его занятия и платежи тоже помечаются. */
     suspend fun enqueueStudentCascade(context: Context, db: AppDatabase, studentId: Long) {
         val stamp = nowIso()
 
@@ -181,10 +206,10 @@ object SyncQueueManager {
                 createdAt = System.currentTimeMillis()
             )
         )
+        pushNow()
         Log.d(TAG, "каскад поставлен в очередь: ученик $studentId")
     }
 
-    /** Восстановление после Undo. */
     suspend fun enqueueStudentRestore(db: AppDatabase, studentId: Long) {
         val stamp = nowIso()
         db.studentDao().getStudentById(studentId)?.let { s ->
@@ -242,6 +267,10 @@ object SyncQueueManager {
             if (result.isSuccess && result.getOrDefault(false)) {
                 db.syncQueueDao().updateStatus(item.id, "done", item.attempts + 1, "", 0)
                 sent++
+                // локальная версия ушла в облако → конфликт закрыт в пользу приложения
+                db.syncConflictDao().findExisting(item.tableName, item.entityId)?.let { c ->
+                    db.syncConflictDao().resolve(c.id, "local")
+                }
             } else {
                 val attempts = item.attempts + 1
                 val err = result.exceptionOrNull()?.message ?: "Ошибка отправки"
@@ -268,6 +297,7 @@ object SyncQueueManager {
 
     private suspend fun sendOne(context: Context, item: SyncQueueEntity): Boolean {
         val payload = JSONObject(item.payload)
+        payload.put("updated_by", DeviceIdentity.tag(context))
         return when (item.operation) {
             "delete" -> SupabaseClient.markDeleted(item.tableName, item.entityId, nowIso())
             "cascade" -> SupabaseClient.cascadeDeleteStudent(context, item.entityId)
@@ -280,6 +310,7 @@ object SyncQueueManager {
         all.forEach {
             db.syncQueueDao().updateStatus(it.id, "pending", 0, "", System.currentTimeMillis())
         }
+        if (all.isNotEmpty()) pushNow()
         return all.size
     }
 }

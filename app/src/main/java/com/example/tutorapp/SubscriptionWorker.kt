@@ -10,9 +10,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Обработка абонементов:
- *  — предупреждение об истечении за N дней
- *  — сжигание неиспользованных занятий после срока
+ * Обработка абонементов: предупреждение об истечении и сжигание остатков.
  * Запускается раз в сутки.
  */
 class SubscriptionWorker(context: Context, params: WorkerParameters) :
@@ -22,6 +20,7 @@ class SubscriptionWorker(context: Context, params: WorkerParameters) :
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        SyncQueueManager.appContext = ctx
         if (!AppSettings.expiryEnabled(ctx)) return Result.success()
 
         val db = AppDatabase.getDatabase(ctx)
@@ -35,17 +34,14 @@ class SubscriptionWorker(context: Context, params: WorkerParameters) :
             val expiring = db.paymentDao().getExpiringBetween(today, fmt.format(until.time))
             val prefs = ctx.getSharedPreferences("notify_state", Context.MODE_PRIVATE)
             val warned = prefs.getStringSet("expiry_warned", emptySet())!!.toMutableSet()
-
             expiring.forEach { p ->
                 val key = "${p.id}_${p.validUntil}"
                 if (warned.contains(key)) return@forEach
                 val student = db.studentDao().getStudentById(p.studentId) ?: return@forEach
                 if (student.isDeleted || student.isArchived) return@forEach
-
                 val refunds = db.paymentDao().getRefundsOf(p.id).sumOf { -it.lessonsCount }
                 val left = p.lessonsCount - refunds
                 if (left <= 0) return@forEach
-
                 val daysLeft = ((fmt.parse(p.validUntil)?.time ?: 0L) - System.currentTimeMillis()) / 86400000L
                 val big = buildString {
                     appendLine("Ученик: ${student.fullName()}")
@@ -60,7 +56,6 @@ class SubscriptionWorker(context: Context, params: WorkerParameters) :
                     "${student.fullName()} · через ${daysLeft + 1} дн.", big,
                     notificationId = p.id.toInt() + 700000)
                 warned.add(key)
-
                 if (student.hasAnyMessenger() && MessengerDispatcher.anyMessengerEnabled(ctx)) {
                     val text = "⏰ <b>Абонемент заканчивается</b>\n\n" +
                             "Ученик: ${TelegramNotifier.esc(student.fullName())}\n" +
@@ -73,7 +68,7 @@ class SubscriptionWorker(context: Context, params: WorkerParameters) :
             prefs.edit().putStringSet("expiry_warned", warned).apply()
         }
 
-        // 2. Сжигание истёкших
+        // 2. Сжигание истёкших (внутри — enqueue платежей и пересчёт балансов)
         val burned = BalanceCalculator.processExpiredSubscriptions(db, ctx)
         if (burned > 0) {
             Log.d(TAG, "сгорело занятий: $burned")

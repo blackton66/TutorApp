@@ -93,19 +93,18 @@ object Analytics {
         val forecast = plannedNext.sumOf { priceOf(db, it, sMap) }
 
         val active = students.filter { !it.isArchived }
-        val debtors = active.filter { it.remainingLessons() < 0 }
         var totalDebt = 0.0
-        debtors.forEach { s ->
-            totalDebt += -s.remainingLessons() * PriceManager.soloPrice(db, s, today())
-        }
         var prepaid = 0.0
-        active.filter { it.remainingLessons() > 0 }.forEach { s ->
-            prepaid += s.remainingLessons() * PriceManager.soloPrice(db, s, today())
+        var debtorsCount = 0
+        active.forEach { s ->
+            val b = BalanceCalculator.forStudent(db, s)
+            if (b.moneyBalance < 0) { totalDebt += b.debtMoney; debtorsCount++ }
+            else prepaid += b.moneyBalance
         }
 
         return Dashboard(
             incomeMonth, incomePrev, lessonsMonth, hoursMonth, avgCheck,
-            forecast, plannedNext.size, active.size, totalDebt, debtors.size, prepaid, earnedMonth
+            forecast, plannedNext.size, active.size, totalDebt, debtorsCount, prepaid, earnedMonth
         )
     }
 

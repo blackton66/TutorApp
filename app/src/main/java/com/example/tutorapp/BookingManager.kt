@@ -6,7 +6,9 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
@@ -25,7 +27,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Онлайн-запись: рабочие часы, свободные слоты, заявки.
+ * Онлайн-запись: рабочие часы, свободные слоты, заявки, публичная ссылка.
  */
 object BookingManager {
 
@@ -292,6 +294,7 @@ object BookingManager {
             card.addView(UiKit.screenTitle(context, "Заявки на занятие"))
 
             CoroutineScope(Dispatchers.IO).launch {
+                BookingSync.pullRequests(context, db)
                 val list = db.bookingRequestDao().getNew()
                 val slots = freeSlots(context, db)
                 withContext(Dispatchers.Main) {
@@ -317,6 +320,8 @@ object BookingManager {
                                 "${UiKit.humanDate(req.date)} ${req.time}", UiKit.ORANGE))
                             if (req.phone.isNotBlank())
                                 row.addView(UiKit.infoRow(context, "Телефон", req.phone))
+                            if (req.messenger.isNotBlank())
+                                row.addView(UiKit.infoRow(context, "Мессенджер", req.messenger))
                             if (req.comment.isNotBlank())
                                 row.addView(TextView(context).apply {
                                     text = req.comment; textSize = 13f
@@ -330,7 +335,9 @@ object BookingManager {
                                 ).apply { topMargin = dp(10) }
                             }
                             btns.addView(UiKit.primaryButton(context, "Принять") {
-                                confirmRequest(context, db, req) { render(); onDone() }
+                                CoroutineScope(Dispatchers.IO).launch {
+                                    confirmRequest(context, db, req) { render(); onDone() }
+                                }
                             }.apply {
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                     .apply { marginEnd = dp(8) }
@@ -348,13 +355,21 @@ object BookingManager {
                         }
                     }
 
+                    card.addView(UiKit.primaryButton(context, "🔗 Ссылка и публикация настроек") {
+                        dialog.dismiss()
+                        showLinkDialog(context, db, onDone)
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(10) }
+                    })
                     card.addView(UiKit.primaryButton(context, "📤 Отправить свободные слоты") {
                         dialog.dismiss()
                         sendSlots(context, db)
                     }.apply {
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = dp(10) }
+                        ).apply { topMargin = dp(8) }
                     })
                     card.addView(UiKit.secondaryButton(context, "➕ Добавить заявку вручную") {
                         addRequestDialog(context, db) { render(); onDone() }
@@ -381,42 +396,187 @@ object BookingManager {
         )
     }
 
-    private fun confirmRequest(
+    // ==================== ССЫЛКА И ПУБЛИКАЦИЯ ====================
+
+    fun showLinkDialog(context: Context, db: AppDatabase, onDone: () -> Unit) {
+        fun dp(v: Int) = UiKit.dp(context, v)
+        val dialog = Dialog(context)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        val card = UiKit.card(context)
+
+        card.addView(UiKit.screenTitle(context, "Публичная ссылка"))
+
+        val statusText = TextView(context).apply {
+            textSize = 13f
+            setTextColor(UiKit.textHint(context))
+            setPadding(0, 0, 0, dp(12))
+        }
+        card.addView(statusText)
+
+        val (baseRow, baseInput, _) = UiKit.fieldRow(
+            context, android.R.drawable.ic_menu_edit,
+            "Адрес страницы (Netlify / свой хостинг)", InputType.TYPE_CLASS_TEXT,
+            initial = AppSettings.bookingBaseUrl(context)
+        )
+        baseInput.hint = "https://имя.netlify.app"
+        card.addView(baseRow)
+
+        val (nameRow, nameInput, _) = UiKit.fieldRow(
+            context, android.R.drawable.ic_menu_myplaces,
+            "Ваше имя на странице", InputType.TYPE_CLASS_TEXT,
+            initial = BookingSync.tutorName(context)
+        )
+        card.addView(nameRow)
+
+        val linkView = TextView(context).apply {
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(UiKit.accent(context))
+            gravity = Gravity.CENTER
+            background = UiKit.roundedInt(UiKit.fieldBg(context), 12, context)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+            setTextIsSelectable(true)
+        }
+        card.addView(linkView)
+
+        fun refresh() {
+            val base = baseInput.text.toString().trim()
+            AppSettings.setBookingBaseUrl(context, base)
+            val link = BookingSync.link(context)
+            linkView.text = link.ifBlank { "Укажите адрес страницы выше" }
+            statusText.text = "Эту ссылку отправляйте ученикам.\nТокен: ${BookingSync.token(context)}"
+        }
+        baseInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) { refresh() }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        refresh()
+
+        card.addView(UiKit.primaryButton(context, "☁️ Опубликовать настройки на сервер") {
+            BookingSync.setTutorName(context, nameInput.text.toString().trim())
+            AppSettings.setBookingBaseUrl(context, baseInput.text.toString().trim())
+            CoroutineScope(Dispatchers.IO).launch {
+                val ok = BookingSync.publishConfig(context)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context,
+                        if (ok) "✅ Настройки опубликованы" else "❌ Не удалось (проверьте Supabase в коде)",
+                        Toast.LENGTH_LONG).show()
+                    refresh(); onDone()
+                }
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        row.addView(UiKit.secondaryButton(context, "📋 Копировать") {
+            val link = BookingSync.link(context)
+            if (link.isBlank()) {
+                Toast.makeText(context, "Сначала укажите адрес", Toast.LENGTH_SHORT).show()
+                return@secondaryButton
+            }
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("booking link", link))
+            Toast.makeText(context, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(8) }
+        })
+        row.addView(UiKit.secondaryButton(context, "🌐 Открыть") {
+            val link = BookingSync.link(context)
+            if (link.isBlank()) {
+                Toast.makeText(context, "Сначала укажите адрес", Toast.LENGTH_SHORT).show()
+                return@secondaryButton
+            }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(row)
+
+        card.addView(UiKit.secondaryButton(context, "📨 Поделиться") {
+            val link = BookingSync.link(context)
+            if (link.isBlank()) {
+                Toast.makeText(context, "Сначала укажите адрес", Toast.LENGTH_SHORT).show()
+                return@secondaryButton
+            }
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT,
+                    "Здравствуйте! Записывайтесь на занятие самостоятельно:\n$link")
+            }
+            context.startActivity(Intent.createChooser(share, "Отправить ссылку"))
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+
+        card.addView(UiKit.secondaryButton(context, "Закрыть") { dialog.dismiss() }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+
+        dialog.setContentView(ScrollView(context).apply { addView(card) })
+        dialog.show()
+        dialog.window?.setLayout(
+            (context.resources.displayMetrics.widthPixels * 0.94).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    // ==================== ПОДТВЕРЖДЕНИЕ ====================
+
+    suspend fun confirmRequest(
         context: Context, db: AppDatabase, req: BookingRequestEntity, onDone: () -> Unit
     ) {
-        CoroutineScope(Dispatchers.IO).launch {
-            val existing = db.studentDao().getAllStudentsOnce()
-                .firstOrNull { it.fullName().equals(req.name, ignoreCase = true) && !it.isDeleted }
-            val studentId = existing?.id ?: db.studentDao().insert(
-                StudentEntity(
-                    name = req.name.substringBefore(" "),
-                    lastName = req.name.substringAfter(" ", ""),
-                    pricePerLesson = 0.0,
-                    phone = req.phone,
-                    createdAt = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
-                    updatedAt = SyncQueueManager.nowIso()
-                )
+        val existing = db.studentDao().getAllStudentsOnce()
+            .firstOrNull { it.fullName().equals(req.name, ignoreCase = true) && !it.isDeleted }
+        val studentId = existing?.id ?: db.studentDao().insert(
+            StudentEntity(
+                name = req.name.substringBefore(" "),
+                lastName = req.name.substringAfter(" ", ""),
+                pricePerLesson = 0.0,
+                phone = req.phone,
+                createdAt = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
+                updatedAt = SyncQueueManager.nowIso()
             )
-            val lessonId = db.lessonDao().insertLesson(
-                LessonEntity(
-                    studentId = studentId, studentIds = studentId.toString(),
-                    date = req.date, time = req.time,
-                    durationMinutes = req.durationMinutes,
-                    status = 0, note = req.comment,
-                    updatedAt = SyncQueueManager.nowIso()
-                )
+        )
+        val lessonId = db.lessonDao().insertLesson(
+            LessonEntity(
+                studentId = studentId, studentIds = studentId.toString(),
+                date = req.date, time = req.time,
+                durationMinutes = req.durationMinutes,
+                status = 0, note = req.comment,
+                updatedAt = SyncQueueManager.nowIso()
             )
-            db.bookingRequestDao().setStatus(req.id, "confirmed", studentId, lessonId)
-            db.studentDao().getStudentById(studentId)?.let { SyncQueueManager.enqueueStudent(db, it) }
-            db.lessonDao().getById(lessonId)?.let { SyncQueueManager.enqueueLesson(db, it) }
+        )
+        db.bookingRequestDao().setStatus(req.id, "confirmed", studentId, lessonId)
+        db.studentDao().getStudentById(studentId)?.let {
+            PriceManager.ensureHistory(db, it)
+            SyncQueueManager.enqueueStudent(db, it)
+        }
+        db.lessonDao().getById(lessonId)?.let { SyncQueueManager.enqueueLesson(db, it) }
 
-            withContext(Dispatchers.Main) {
-                TodayWidgetProvider.refreshAll(context)
-                Toast.makeText(context,
-                    if (existing == null) "Создан ученик и занятие" else "Занятие добавлено",
-                    Toast.LENGTH_LONG).show()
-                onDone()
-            }
+        withContext(Dispatchers.Main) {
+            TodayWidgetProvider.refreshAll(context)
+            Toast.makeText(context,
+                if (existing == null) "Создан ученик и занятие" else "Занятие добавлено",
+                Toast.LENGTH_LONG).show()
+            onDone()
         }
     }
 
@@ -503,7 +663,7 @@ object BookingManager {
                     } else {
                         NotificationHelper.showInfo(context, "Новая заявка",
                             "$name · ${UiKit.humanDate(req.date)} ${req.time}",
-                            "Заявка на занятие от $name\n${UiKit.humanDate(req.date)} в ${req.time}\n\nОткройте Настройки → Онлайн-запись → Заявки")
+                            "Заявка на занятие от $name\n${UiKit.humanDate(req.date)} в ${req.time}\n\nНастройки → Онлайн-запись → Заявки")
                         onDone()
                     }
                 }

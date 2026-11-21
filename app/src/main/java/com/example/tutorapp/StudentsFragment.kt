@@ -77,6 +77,7 @@ class StudentsFragment : Fragment() {
             PackageManager.ensureDefaults(db)
             BalanceCalculator.unfreezeExpired(db)
             BalanceCalculator.recalculateAll(db)
+            PriceManager.repairFromCards(db)
             loadStudents()
         }
         fabAdd.setOnClickListener { openStudentEditor(null) }
@@ -111,6 +112,7 @@ class StudentsFragment : Fragment() {
                                 s.parentName.lowercase().contains(query) || s.phone.contains(query)) &&
                         (if (isArchiveMode) s.isArchived else !s.isArchived)
             }
+            val balances = filtered.associate { it.id to BalanceCalculator.forStudent(db, it) }
             val expiryMap = mutableMapOf<Long, String>()
             if (AppSettings.expiryEnabled(requireContext())) {
                 db.paymentDao().getWithExpiry().forEach { p ->
@@ -119,7 +121,7 @@ class StudentsFragment : Fragment() {
                 }
             }
             studentsList.adapter = StudentsAdapterNew(
-                filtered, expiryMap, today(),
+                filtered, balances, expiryMap, today(),
                 onMenuClick = { student, anchor -> showStudentMenu(student, anchor) },
                 onLongClick = { student, anchor -> showStudentMenu(student, anchor) }
             )
@@ -142,6 +144,7 @@ class StudentsFragment : Fragment() {
                     Toast.makeText(context, "Ученик добавлен!", Toast.LENGTH_SHORT).show()
                 } else {
                     db.studentDao().updateStudent(toSave)
+                    PriceManager.syncRatesFromCard(db, toSave, "телефон")
                     SyncQueueManager.enqueueStudent(db, toSave)
                     Toast.makeText(context, "Изменения сохранены", Toast.LENGTH_SHORT).show()
                 }
@@ -157,7 +160,7 @@ class StudentsFragment : Fragment() {
             val packages = if (AppSettings.expiryEnabled(requireContext()))
                 db.packageDao().getAllOnce() else emptyList()
 
-            TopUpDialog.show(requireContext(), student, balance.debtLessons, packages) { res ->
+            TopUpDialog.show(requireContext(), db, student, balance.debtLessons, packages) { res ->
                 lifecycleScope.launch {
                     val comment = buildString {
                         if (res.packageName.isNotBlank()) append("[${res.packageName}] ")
@@ -323,7 +326,7 @@ class StudentsFragment : Fragment() {
             .setNegativeButton("Отмена", null).show()
     }
 
-    // ==================== ИСТОРИЯ ОПЛАТ ====================
+    // ==================== ИСТОРИЯ ОПЛАТ (денежная разбивка) ====================
     private fun showPaymentHistory(student: StudentEntity) {
         lifecycleScope.launch {
             val balance = BalanceCalculator.recalculate(db, student)
@@ -352,18 +355,20 @@ class StudentsFragment : Fragment() {
             val groupToday = PriceManager.groupPrice(db, student, today())
             summary.addView(UiKit.infoRow(ctx, "Ставка соло", UiKit.money(soloToday)))
             summary.addView(UiKit.infoRow(ctx, "Ставка в группе", UiKit.money(groupToday)))
-            val gross = payments.filter { !it.isRefund() && !it.isAdjustment() }.sumOf { it.amount }
+            summary.addView(UiKit.infoRow(ctx, "Внесено денег", UiKit.money(balance.moneyPaid), UiKit.GREEN))
             val refunds = payments.filter { it.isRefund() }.sumOf { -it.amount }
-            summary.addView(UiKit.infoRow(ctx, "Внесено", UiKit.money(gross), UiKit.GREEN))
             if (refunds > 0) summary.addView(UiKit.infoRow(ctx, "Возвращено", UiKit.money(refunds), UiKit.ORANGE))
-            summary.addView(UiKit.infoRow(ctx, "Оплачено занятий", "${balance.paidLessons}"))
             summary.addView(UiKit.infoRow(ctx, "Проведено занятий", "${balance.conductedLessons}"))
+            summary.addView(UiKit.infoRow(ctx, "Стоимость проведённых", UiKit.money(balance.moneyEarned)))
+            summary.addView(UiKit.infoRow(ctx, "Оплачено занятий (урочно)", "${balance.paidLessons}"))
             if (balance.expiredLessons > 0)
                 summary.addView(UiKit.infoRow(ctx, "Сгорело", "${balance.expiredLessons} зан.", UiKit.GRAY))
-            val rem = balance.remainingLessons
-            summary.addView(UiKit.infoRow(ctx, if (rem >= 0) "Остаток" else "Задолженность",
-                "$rem зан. · ${UiKit.money(kotlin.math.abs(rem * soloToday))}",
-                if (rem > 0) UiKit.GREEN else if (rem < 0) UiKit.RED else UiKit.GRAY))
+            summary.addView(UiKit.infoRow(ctx, "Остаток занятий", "${balance.remainingLessons}"))
+            val mb = balance.moneyBalance
+            summary.addView(UiKit.infoRow(ctx,
+                if (mb < 0) "🔴 Задолженность" else "Баланс денег",
+                UiKit.money(kotlin.math.abs(mb)),
+                if (mb > 0) UiKit.GREEN else if (mb < 0) UiKit.RED else UiKit.GRAY))
             if (student.isFrozen(today()))
                 summary.addView(UiKit.infoRow(ctx, "❄️ Заморожен до", UiKit.humanDate(student.frozenUntil)))
             card.addView(summary)
@@ -679,7 +684,7 @@ class StudentsFragment : Fragment() {
         }
         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 14) }
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val human = SimpleDateFormat("d MMMM yyyy", Locale("ru"))
+        val human = SimpleDateFormat("dd.MM.yyyy", Locale("ru"))
         val dateView = TextView(ctx).apply {
             text = human.format(cal.time); textSize = 17f
             gravity = android.view.Gravity.CENTER
@@ -752,7 +757,7 @@ class StudentsFragment : Fragment() {
                 android.R.drawable.ic_menu_my_calendar, enabled = futurePlanned.isNotEmpty()) {
                 confirmAction("Удалить будущие планы?", "Будет удалено: ${futurePlanned.size}", "Удалить") {
                     lifecycleScope.launch {
-                        db.lessonDao().deleteFuturePlannedSolo(student.id, today())
+                        softDeleteLessons(futurePlanned)
                         BalanceCalculator.recalculate(db, student)
                         TodayWidgetProvider.refreshAll(ctx); loadStudents(); triggerSync()
                     }
@@ -762,7 +767,7 @@ class StudentsFragment : Fragment() {
                 android.R.drawable.ic_menu_delete, enabled = solo.isNotEmpty(), danger = true) {
                 confirmAction("Удалить все занятия?", "Личных: ${solo.size}. Проведённые тоже удалятся.", "Удалить всё") {
                     lifecycleScope.launch {
-                        db.lessonDao().deleteSoloLessonsOfStudent(student.id)
+                        softDeleteLessons(solo)
                         BalanceCalculator.recalculate(db, student)
                         TodayWidgetProvider.refreshAll(ctx); loadStudents(); triggerSync()
                     }
@@ -774,8 +779,11 @@ class StudentsFragment : Fragment() {
                     lifecycleScope.launch {
                         groups.forEach { g ->
                             val rest = g.getStudentIdList().filter { it != student.id }
-                            if (rest.isEmpty()) db.lessonDao().deleteById(g.id)
-                            else {
+                            if (rest.isEmpty()) {
+                                val marked = g.copy(isDeleted = true, updatedAt = nowIso())
+                                db.lessonDao().updateLesson(marked)
+                                SyncQueueManager.enqueueLesson(db, marked)
+                            } else {
                                 val updated = g.copy(
                                     studentId = rest.first(), studentIds = rest.joinToString(","),
                                     isGroup = rest.size > 1,
@@ -792,6 +800,14 @@ class StudentsFragment : Fragment() {
             })
             StudentMenuPopup.show(ctx, studentsList,
                 "Очистка расписания\n${student.fullName()}\nВсего: ${lessons.size}", items)
+        }
+    }
+
+    private suspend fun softDeleteLessons(list: List<LessonEntity>) {
+        list.forEach { l ->
+            val marked = l.copy(isDeleted = true, updatedAt = nowIso())
+            db.lessonDao().updateLesson(marked)
+            SyncQueueManager.enqueueLesson(db, marked)
         }
     }
 
@@ -832,11 +848,11 @@ class StudentsFragment : Fragment() {
         }
         lifecycleScope.launch {
             val text = ReminderBuilder.forStudent(db, student, ctx)
-            val debt = BalanceCalculator.forStudent(db, student).debtLessons
-            val payBtn = if (debt > 0) {
-                val price = PriceManager.soloPrice(db, student, today())
-                val amount = debt * price
-                "💰 Оплатил ${UiKit.money(amount)}" to "paid|${student.id}|$debt|$amount"
+            val b = BalanceCalculator.forStudent(db, student)
+            val payBtn = if (b.moneyBalance < 0 || b.debtLessons > 0) {
+                val count = if (b.debtLessons > 0) b.debtLessons else 1
+                val amount = if (b.debtMoney > 0) b.debtMoney else count * PriceManager.soloPrice(db, student, today())
+                "💰 Оплатил ${UiKit.money(amount)}" to "paid|${student.id}|$count|$amount"
             } else null
             MessengerDispatcher.sendStudentReport(ctx, student, text, payBtn)
                 .onSuccess { Toast.makeText(ctx, "✅ Отчёт отправлен", Toast.LENGTH_LONG).show() }
@@ -875,6 +891,9 @@ class StudentsFragment : Fragment() {
             if (linked) "Мессенджеры (привязано)" else "Привязать Telegram / MAX",
             android.R.drawable.ic_menu_share
         ) { messengerMenu(student) })
+        items.add(StudentMenuPopup.Item("👨‍👩‍👦 Кабинет родителя", android.R.drawable.ic_menu_view) {
+            ParentLinkManager.showDialog(ctx, db, student)
+        })
 
         if (AppSettings.waitlistEnabled(ctx)) {
             items.add(StudentMenuPopup.Item("⏳ Лист ожидания", android.R.drawable.ic_menu_recent_history) {
@@ -903,11 +922,12 @@ class StudentsFragment : Fragment() {
         lifecycleScope.launch {
             val solo = PriceManager.soloPrice(db, student, today())
             val group = PriceManager.groupPrice(db, student, today())
+            val b = BalanceCalculator.forStudent(db, student)
             val title = buildString {
                 append(student.fullName())
                 if (student.parentName.isNotBlank()) append("\nРодитель: ${student.parentName}")
                 append("\nСоло ${UiKit.money(solo)} · группа ${UiKit.money(group)}")
-                append("\nОстаток: ${student.remainingLessons()} зан.")
+                append("\nБаланс: ${UiKit.money(b.moneyBalance)} · остаток ${b.remainingLessons} зан.")
                 if (frozen) append("\n❄️ до ${UiKit.humanDate(student.frozenUntil)}")
                 if (linked) append("\n📨 Привязок: ${student.reportTargets().size}")
             }
@@ -948,9 +968,10 @@ class StudentsFragment : Fragment() {
     }
 }
 
-// ========== АДАПТЕР ==========
+// ========== АДАПТЕР (денежный бейдж) ==========
 class StudentsAdapterNew(
     private val students: List<StudentEntity>,
+    private val balances: Map<Long, BalanceCalculator.Balance>,
     private val expiryMap: Map<Long, String>,
     private val today: String,
     private val onMenuClick: (StudentEntity, View) -> Unit,
@@ -969,25 +990,27 @@ class StudentsAdapterNew(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val s = students[position]
+        val b = balances[s.id]
+        val money = b?.moneyBalance ?: 0.0
+        val rem = b?.remainingLessons ?: s.remainingLessons()
         val marks = buildString {
             if (s.isFrozen(today)) append(" ❄️")
             if (s.hasAnyMessenger()) append(" 📨")
         }
         holder.name.text = s.fullName() + marks
-        val rem = s.remainingLessons()
-        val label = if (rem >= 0) "Остаток: $rem" else "Долг: ${-rem}"
         holder.remaining.text = buildString {
-            append(label)
+            append(if (rem >= 0) "Остаток: $rem" else "Долг: ${-rem}")
+            if (money < 0) append(" · ${UiKit.money(money)}")
             val until = expiryMap[s.id]
             if (until != null) {
                 append(if (until < today) " · ⌛ истёк" else " · до ${UiKit.humanDate(until)}")
             }
             if (s.groupPricePerLesson > 0) append(" · гр. ${UiKit.money(s.groupPricePerLesson)}")
         }
-        holder.balanceBadge.text = UiKit.money(kotlin.math.abs(rem * s.pricePerLesson))
+        holder.balanceBadge.text = UiKit.money(kotlin.math.abs(money))
         when {
-            rem > 0 -> { holder.balanceBadge.setBackgroundResource(R.drawable.bg_balance_green); holder.balanceBadge.setTextColor(Color.WHITE) }
-            rem < 0 -> { holder.balanceBadge.setBackgroundResource(R.drawable.bg_balance_red); holder.balanceBadge.setTextColor(Color.WHITE) }
+            money > 0 -> { holder.balanceBadge.setBackgroundResource(R.drawable.bg_balance_green); holder.balanceBadge.setTextColor(Color.WHITE) }
+            money < 0 -> { holder.balanceBadge.setBackgroundResource(R.drawable.bg_balance_red); holder.balanceBadge.setTextColor(Color.WHITE) }
             else -> { holder.balanceBadge.setBackgroundResource(R.drawable.bg_balance_gray); holder.balanceBadge.setTextColor(Color.DKGRAY) }
         }
         holder.menuBtn.setOnClickListener { onMenuClick(s, holder.menuBtn) }

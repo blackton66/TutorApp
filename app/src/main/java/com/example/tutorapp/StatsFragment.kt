@@ -32,33 +32,27 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 class StatsFragment : Fragment() {
 
     private lateinit var db: AppDatabase
-
     private var tabLayout: TabLayout? = null
     private var screenLessons: LinearLayout? = null
     private var screenBalance: LinearLayout? = null
     private var screenStats: ScrollView? = null
-
     private var spinnerStudentFilter: Spinner? = null
     private var recyclerFinanceLessons: RecyclerView? = null
-
     private var tvTotalBalance: TextView? = null
     private var searchBalanceInput: EditText? = null
     private var recyclerBalanceStudents: RecyclerView? = null
     private var fabTopUp: FloatingActionButton? = null
-
     private var spinnerStatsPeriod: Spinner? = null
     private var tvStatsTotalIncome: TextView? = null
     private var tvStatsBreakdown: TextView? = null
     private var containerDebtors: LinearLayout? = null
     private var spinnerStatsStudentFilter: Spinner? = null
     private var barChart: BarChart? = null
-
     private var studentsCache: List<StudentEntity> = emptyList()
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? =
@@ -68,20 +62,16 @@ class StatsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         db = AppDatabase.getDatabase(requireContext())
-
         tabLayout = view.findViewById(R.id.financeTabLayout)
         screenLessons = view.findViewById(R.id.screenFinanceLessons)
         screenBalance = view.findViewById(R.id.screenFinanceBalance)
         screenStats = view.findViewById(R.id.screenFinanceStats)
-
         spinnerStudentFilter = view.findViewById(R.id.spinnerStudentFilter)
         recyclerFinanceLessons = view.findViewById(R.id.recyclerFinanceLessons)
-
         tvTotalBalance = view.findViewById(R.id.tvTotalBalance)
         searchBalanceInput = view.findViewById(R.id.searchBalanceInput)
         recyclerBalanceStudents = view.findViewById(R.id.recyclerBalanceStudents)
         fabTopUp = view.findViewById(R.id.fabTopUpBalance)
-
         spinnerStatsPeriod = view.findViewById(R.id.spinnerStatsPeriod)
         tvStatsTotalIncome = view.findViewById(R.id.tvStatsTotalIncome)
         tvStatsBreakdown = view.findViewById(R.id.tvStatsBreakdown)
@@ -121,8 +111,7 @@ class StatsFragment : Fragment() {
         }
     }
 
-    private fun nowIso(): String =
-        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
+    private fun nowIso(): String = SyncQueueManager.nowIso()
 
     private fun switchScreen(index: Int) {
         screenLessons?.visibility = if (index == 0) View.VISIBLE else View.GONE
@@ -140,10 +129,8 @@ class StatsFragment : Fragment() {
         val names = listOf("Все ученики") + studentsCache.map { it.fullName() }
         val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, names)
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-
         spinnerStudentFilter?.adapter = adapter
         spinnerStatsStudentFilter?.adapter = adapter
-
         spinnerStudentFilter?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { loadFinanceLessons() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -152,7 +139,6 @@ class StatsFragment : Fragment() {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { loadStatsScreen() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-
         val periods = arrayOf("За 3 месяца", "За 6 месяцев", "За год")
         spinnerStatsPeriod?.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, periods)
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
@@ -177,7 +163,6 @@ class StatsFragment : Fragment() {
             val students = db.studentDao().getAllStudents().first().filter { !it.isDeleted }
             studentsCache = students
             val map = students.associateBy { it.id }
-
             val alive = lessons.filter { l ->
                 val ids = l.getStudentIdList()
                 ids.isNotEmpty() && ids.any { map.containsKey(it) }
@@ -200,7 +185,9 @@ class StatsFragment : Fragment() {
             "❌ Отменить" to { setLessonStatus(l, 2) },
             "🗑 Удалить занятие" to {
                 lifecycleScope.launch {
-                    db.lessonDao().deleteById(l.id)
+                    val marked = l.copy(isDeleted = true, updatedAt = nowIso())
+                    db.lessonDao().updateLesson(marked)
+                    SyncQueueManager.enqueueLesson(db, marked)
                     l.getStudentIdList().forEach { sid ->
                         db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
                     }
@@ -218,7 +205,10 @@ class StatsFragment : Fragment() {
 
     private fun setLessonStatus(l: LessonEntity, status: Int) {
         lifecycleScope.launch {
-            db.lessonDao().updateLesson(l.copy(status = status))
+            val price = if (status == 1 && l.priceAtDate <= 0) PriceManager.lessonPrice(db, l) else l.priceAtDate
+            val saved = l.copy(status = status, priceAtDate = price, updatedAt = nowIso())
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
             l.getStudentIdList().forEach { sid ->
                 db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
             }
@@ -236,12 +226,13 @@ class StatsFragment : Fragment() {
                 !it.isDeleted && !it.isArchived &&
                         (it.fullName().lowercase().contains(query) || it.parentName.lowercase().contains(query))
             }
-            val total = filtered.sumOf { it.remainingLessons() * it.pricePerLesson }
+            val balances = filtered.associate { it.id to BalanceCalculator.forStudent(db, it) }
+            val total = balances.values.sumOf { it.moneyBalance }
             tvTotalBalance?.text = UiKit.money(total)
             tvTotalBalance?.setTextColor(
                 Color.parseColor(if (total < 0) UiKit.RED else if (total > 0) UiKit.GREEN else UiKit.GRAY)
             )
-            recyclerBalanceStudents?.adapter = BalanceStudentsAdapter(filtered) { openTopUp(it) }
+            recyclerBalanceStudents?.adapter = BalanceStudentsAdapter(filtered, balances) { openTopUp(it) }
         }
     }
 
@@ -256,11 +247,10 @@ class StatsFragment : Fragment() {
             val dialog = android.app.Dialog(ctx)
             dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
             dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
             val card = UiKit.card(ctx)
             card.addView(UiKit.screenTitle(ctx, "Кого пополняем?"))
             students.forEach { s ->
-                val rem = s.remainingLessons()
+                val b = BalanceCalculator.forStudent(db, s)
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     background = UiKit.roundedInt(UiKit.fieldBg(ctx), 14, ctx)
@@ -270,8 +260,8 @@ class StatsFragment : Fragment() {
                     ).apply { topMargin = UiKit.dp(ctx, 8) }
                     setOnClickListener { dialog.dismiss(); openTopUp(s) }
                 }
-                row.addView(UiKit.infoRow(ctx, s.fullName(), UiKit.money(rem * s.pricePerLesson),
-                    if (rem > 0) UiKit.GREEN else if (rem < 0) UiKit.RED else UiKit.GRAY))
+                row.addView(UiKit.infoRow(ctx, s.fullName(), UiKit.money(b.moneyBalance),
+                    if (b.moneyBalance > 0) UiKit.GREEN else if (b.moneyBalance < 0) UiKit.RED else UiKit.GRAY))
                 card.addView(row)
             }
             card.addView(UiKit.secondaryButton(ctx, "Отмена") { dialog.dismiss() }.apply {
@@ -290,18 +280,35 @@ class StatsFragment : Fragment() {
     private fun openTopUp(student: StudentEntity) {
         lifecycleScope.launch {
             val balance = BalanceCalculator.forStudent(db, student)
-            TopUpDialog.show(requireContext(), student, balance.debtLessons) { res ->
+            val packages = if (AppSettings.expiryEnabled(requireContext()))
+                db.packageDao().getAllOnce() else emptyList()
+            TopUpDialog.show(requireContext(), db, student, balance.debtLessons, packages) { res ->
                 lifecycleScope.launch {
-                    db.paymentDao().insert(
+                    val now = nowIso()
+                    val comment = buildString {
+                        if (res.packageName.isNotBlank()) append("[${res.packageName}] ")
+                        append(res.comment)
+                    }.trim()
+                    val pid = db.paymentDao().insert(
                         PaymentEntity(
-                            studentId = student.id, amount = res.amount,
-                            lessonsCount = res.lessonsCount, type = res.type,
-                            date = res.date, comment = res.comment, updatedAt = nowIso()
+                            studentId = student.id,
+                            amount = res.amount,
+                            lessonsCount = res.lessonsCount,
+                            type = res.type,
+                            date = res.date,
+                            comment = comment,
+                            updatedAt = now,
+                            validUntil = res.validUntil
                         )
                     )
-                    db.studentDao().getStudentById(student.id)?.let { BalanceCalculator.recalculate(db, it) }
+                    db.paymentDao().getById(pid)?.let { SyncQueueManager.enqueuePayment(db, it) }
+                    db.studentDao().getStudentById(student.id)?.let {
+                        BalanceCalculator.recalculate(db, it)
+                    }
                     TodayWidgetProvider.refreshAll(requireContext())
-                    Toast.makeText(context, "Оплачено ${res.lessonsCount} зан. на ${UiKit.money(res.amount)}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(),
+                        "Оплачено ${res.lessonsCount} зан. на ${UiKit.money(res.amount)}",
+                        Toast.LENGTH_LONG).show()
                     loadBalanceScreen(); loadStatsScreen()
                 }
             }
@@ -314,24 +321,20 @@ class StatsFragment : Fragment() {
             val aliveIds = db.studentDao().getAllStudents().first().filter { !it.isDeleted }.map { it.id }.toSet()
             val allPayments = db.paymentDao().getAllPayments().first()
                 .filter { !it.isDeleted && it.studentId in aliveIds }
-
             val filterId = selectedStudentId(spinnerStatsStudentFilter)
             val byStudent = if (filterId == null) allPayments else allPayments.filter { it.studentId == filterId }
-
             val months = monthsCount()
             val from = Calendar.getInstance().apply {
                 add(Calendar.MONTH, -(months - 1)); set(Calendar.DAY_OF_MONTH, 1)
             }
             val fromStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(from.time)
             val periodPayments = byStudent.filter { it.date >= fromStr }
-
             tvStatsTotalIncome?.text = UiKit.money(periodPayments.sumOf { it.amount })
             val cash = periodPayments.filter { it.type == TopUpDialog.TYPE_CASH }.sumOf { it.amount }
             val transfer = periodPayments.filter { it.type != TopUpDialog.TYPE_CASH }.sumOf { it.amount }
             tvStatsBreakdown?.text =
                 "Наличные: ${UiKit.money(cash)}\nПеревод (безнал): ${UiKit.money(transfer)}\n" +
                         "Оплачено занятий: ${periodPayments.sumOf { it.lessonsCount }}"
-
             setupBarChart(periodPayments, months)
             renderDebtors(filterId)
         }
@@ -341,13 +344,13 @@ class StatsFragment : Fragment() {
         val container = containerDebtors ?: return
         while (container.childCount > 1) container.removeViewAt(1)
         val ctx = requireContext()
-
         val students = db.studentDao().getAllStudents().first()
             .filter { !it.isDeleted && !it.isArchived && (filterId == null || it.id == filterId) }
-            .filter { it.remainingLessons() <= 0 }
-            .sortedBy { it.remainingLessons() }
+        val withBalance = students.map { it to BalanceCalculator.forStudent(db, it) }
+            .filter { (_, b) -> b.moneyBalance < 0 || b.remainingLessons <= 0 }
+            .sortedBy { (_, b) -> b.moneyBalance }
 
-        if (students.isEmpty()) {
+        if (withBalance.isEmpty()) {
             container.addView(TextView(ctx).apply {
                 text = "Все занятия оплачены 👍"
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -355,22 +358,28 @@ class StatsFragment : Fragment() {
             })
             return
         }
-        students.forEach { s ->
-            val rem = s.remainingLessons()
+        withBalance.forEach { (s, b) ->
+            val rem = b.remainingLessons
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 background = UiKit.roundedInt(
-                    if (rem < 0) UiKit.dangerBg(ctx) else UiKit.warnBg(ctx), 14, ctx)
+                    if (b.moneyBalance < 0) UiKit.dangerBg(ctx) else UiKit.warnBg(ctx), 14, ctx)
                 setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 10), UiKit.dp(ctx, 14), UiKit.dp(ctx, 10))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = UiKit.dp(ctx, 8) }
                 setOnClickListener { openTopUp(s) }
             }
-            row.addView(UiKit.infoRow(ctx, s.fullName(), UiKit.money(kotlin.math.abs(rem) * s.pricePerLesson),
-                if (rem < 0) UiKit.RED else UiKit.ORANGE))
+            val debtValue = if (b.moneyBalance < 0) b.debtMoney else kotlin.math.abs(rem) * s.pricePerLesson
+            row.addView(UiKit.infoRow(ctx, s.fullName(), UiKit.money(debtValue),
+                if (b.moneyBalance < 0) UiKit.RED else UiKit.ORANGE))
             row.addView(TextView(ctx).apply {
-                text = (if (rem < 0) "Долг ${-rem} зан." else "Абонемент закончился") + " · нажмите для пополнения"
+                text = buildString {
+                    if (b.moneyBalance < 0) append("Долг ${UiKit.money(b.debtMoney)}")
+                    if (rem < 0) { if (isNotEmpty()) append(" · "); append("${-rem} зан.") }
+                    if (b.moneyBalance >= 0 && rem <= 0) append("Абонемент закончился")
+                    append(" · нажмите для пополнения")
+                }
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(UiKit.textHint(ctx))
             })
@@ -382,7 +391,6 @@ class StatsFragment : Fragment() {
         val chart = barChart ?: return
         val labels = mutableListOf<String>()
         val values = mutableListOf<Float>()
-
         for (i in (months - 1) downTo 0) {
             val c = Calendar.getInstance().apply { add(Calendar.MONTH, -i) }
             val m = c.get(Calendar.MONTH); val y = c.get(Calendar.YEAR)
@@ -399,13 +407,10 @@ class StatsFragment : Fragment() {
             }
             values.add(sum)
         }
-
         val entries = ArrayList<BarEntry>()
         values.forEachIndexed { i, v -> entries.add(BarEntry(i.toFloat(), v)) }
-
         val textColor = UiKit.textMain(requireContext())
         val hintColor = UiKit.textHint(requireContext())
-
         val dataSet = BarDataSet(entries, "Доход").apply {
             color = UiKit.accent(requireContext())
             valueTextColor = textColor
@@ -415,7 +420,6 @@ class StatsFragment : Fragment() {
                 override fun getFormattedValue(value: Float) = if (value == 0f) "" else value.toInt().toString()
             }
         }
-
         chart.data = BarData(dataSet).apply { barWidth = 0.55f }
         chart.description.isEnabled = false
         chart.setDrawGridBackground(false)
@@ -425,7 +429,6 @@ class StatsFragment : Fragment() {
         chart.setExtraOffsets(8f, 14f, 8f, 8f)
         chart.setNoDataText("Нет платежей за период")
         chart.setNoDataTextColor(hintColor)
-
         val maxVal = values.maxOrNull() ?: 0f
         chart.axisLeft.apply {
             axisMinimum = 0f
@@ -473,18 +476,16 @@ class FinanceLessonsAdapter(
     override fun onBindViewHolder(h: ViewHolder, pos: Int) {
         val l = lessons[pos]
         val participants = l.getStudentIdList().mapNotNull { studentMap[it] }
-
         h.name.text = when {
             participants.isEmpty() -> "—"
             l.isGroup -> l.groupName?.takeIf { it.isNotBlank() } ?: "Групповое занятие"
             else -> participants.first().fullName()
         }
         h.time.text = "${UiKit.humanDate(l.date)} · ${l.time} · ${l.durationMinutes} мин"
-
-        val price = if (l.isGroup) participants.sumOf { it.effectiveGroupPrice() }
+        val price = if (l.priceAtDate > 0) l.priceAtDate
+        else if (l.isGroup) participants.sumOf { it.effectiveGroupPrice() }
         else participants.firstOrNull()?.pricePerLesson ?: 0.0
         h.amount.text = UiKit.money(price)
-
         when (l.status) {
             1 -> {
                 h.btn.text = "ПРОВЕДЕНО"
@@ -518,6 +519,7 @@ class FinanceLessonsAdapter(
 
 class BalanceStudentsAdapter(
     private val students: List<StudentEntity>,
+    private val balances: Map<Long, BalanceCalculator.Balance>,
     private val onClick: (StudentEntity) -> Unit
 ) : RecyclerView.Adapter<BalanceStudentsAdapter.ViewHolder>() {
 
@@ -534,13 +536,18 @@ class BalanceStudentsAdapter(
 
     override fun onBindViewHolder(h: ViewHolder, pos: Int) {
         val s = students[pos]
-        val rem = s.remainingLessons()
+        val b = balances[s.id]
+        val rem = b?.remainingLessons ?: s.remainingLessons()
+        val money = b?.moneyBalance ?: 0.0
         h.name.text = s.fullName()
-        h.remaining.text = if (rem >= 0) "Остаток: $rem зан." else "Долг: ${-rem} зан."
-        h.balanceBadge.text = UiKit.money(kotlin.math.abs(rem * s.pricePerLesson))
+        h.remaining.text = buildString {
+            append(if (rem >= 0) "Остаток: $rem зан." else "Долг: ${-rem} зан.")
+            if (money < 0) append(" · ${UiKit.money(money)}")
+        }
+        h.balanceBadge.text = UiKit.money(kotlin.math.abs(money))
         when {
-            rem > 0 -> { h.balanceBadge.setBackgroundResource(R.drawable.bg_balance_green); h.balanceBadge.setTextColor(Color.WHITE) }
-            rem < 0 -> { h.balanceBadge.setBackgroundResource(R.drawable.bg_balance_red); h.balanceBadge.setTextColor(Color.WHITE) }
+            money > 0 -> { h.balanceBadge.setBackgroundResource(R.drawable.bg_balance_green); h.balanceBadge.setTextColor(Color.WHITE) }
+            money < 0 -> { h.balanceBadge.setBackgroundResource(R.drawable.bg_balance_red); h.balanceBadge.setTextColor(Color.WHITE) }
             else -> { h.balanceBadge.setBackgroundResource(R.drawable.bg_balance_gray); h.balanceBadge.setTextColor(Color.DKGRAY) }
         }
         h.menuBtn.visibility = View.GONE

@@ -25,11 +25,6 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -161,6 +156,11 @@ class SettingsFragment : Fragment() {
                 } else onResult(v)
             }
             .setNegativeButton("Отмена", null).show()
+    }
+
+    /** Страховочный бэкап перед массовой операцией. */
+    private suspend fun backupBeforeMass(label: String) {
+        AutoBackupManager.run(requireContext(), db, force = true)
     }
 
     // ===== ОФОРМЛЕНИЕ =====
@@ -351,6 +351,13 @@ class SettingsFragment : Fragment() {
                 Toast.makeText(ctx, "Готово", Toast.LENGTH_SHORT).show()
             }
         }
+        view.findViewById<Button>(R.id.btnRepairPrices).setOnClickListener {
+            lifecycleScope.launch {
+                val changed = PriceManager.repairFromCards(db)
+                status.text = "✅ Сверка завершена. Исправлено учеников: $changed"
+                Toast.makeText(ctx, "Исправлено: $changed", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // ===== ЖУРНАЛ =====
@@ -391,6 +398,8 @@ class SettingsFragment : Fragment() {
         val btnBuffer = view.findViewById<Button>(R.id.btnBookingBuffer)
         val tvAhead = view.findViewById<TextView>(R.id.tvBookingAhead)
         val btnAhead = view.findViewById<Button>(R.id.btnBookingAhead)
+        val tvMinHours = view.findViewById<TextView>(R.id.tvBookingMinHours)
+        val btnMinHours = view.findViewById<Button>(R.id.btnBookingMinHours)
         val btnHours = view.findViewById<Button>(R.id.btnBookingHours)
         val btnRequests = view.findViewById<Button>(R.id.btnBookingRequests)
         val status = view.findViewById<TextView>(R.id.tvBookingStatus)
@@ -398,7 +407,8 @@ class SettingsFragment : Fragment() {
         fun render() {
             tvSlot.text = "${AppSettings.bookingSlotMinutes(ctx)} мин"
             tvBuffer.text = "${AppSettings.bookingBufferMinutes(ctx)} мин"
-            tvAhead.text = "за ${AppSettings.bookingMinHoursAhead(ctx)} ч, на ${AppSettings.bookingDaysAhead(ctx)} дн. вперёд"
+            tvAhead.text = "на ${AppSettings.bookingDaysAhead(ctx)} дн. вперёд"
+            tvMinHours.text = "${AppSettings.bookingMinHoursAhead(ctx)} ч"
             lifecycleScope.launch {
                 val n = db.bookingRequestDao().countNew()
                 status.text = if (sw.isChecked)
@@ -412,31 +422,52 @@ class SettingsFragment : Fragment() {
             swAutoConfirm.isEnabled = on; tvSlot.isEnabled = on; btnSlot.isEnabled = on
             tvBuffer.isEnabled = on; btnBuffer.isEnabled = on
             tvAhead.isEnabled = on; btnAhead.isEnabled = on
+            tvMinHours.isEnabled = on; btnMinHours.isEnabled = on
             btnHours.isEnabled = on; btnRequests.isEnabled = on
         }
         en(sw.isChecked); render()
 
-        sw.setOnCheckedChangeListener { _, on -> AppSettings.setBookingEnabled(ctx, on); en(on); render() }
+        sw.setOnCheckedChangeListener { _, on ->
+            AppSettings.setBookingEnabled(ctx, on); en(on); render()
+            BookingSync.kickoff(ctx)
+            lifecycleScope.launch { BookingSync.publishConfig(ctx) }
+        }
         swAutoConfirm.setOnCheckedChangeListener { _, on -> AppSettings.setBookingAutoConfirm(ctx, on) }
         btnSlot.setOnClickListener {
             numberDialog("Длительность слота", "Сколько минут длится один слот?",
                 AppSettings.bookingSlotMinutes(ctx), 15, 240, "минут") { v ->
                 AppSettings.setBookingSlotMinutes(ctx, v); render()
+                lifecycleScope.launch { BookingSync.publishConfig(ctx) }
             }
         }
         btnBuffer.setOnClickListener {
             numberDialog("Буфер", "Перерыв между занятиями:",
                 AppSettings.bookingBufferMinutes(ctx), 0, 120, "минут") { v ->
                 AppSettings.setBookingBufferMinutes(ctx, v); render()
+                lifecycleScope.launch { BookingSync.publishConfig(ctx) }
             }
         }
         btnAhead.setOnClickListener {
             numberDialog("Горизонт записи", "На сколько дней вперёд открывать запись?",
                 AppSettings.bookingDaysAhead(ctx), 1, 60, "дней") { v ->
                 AppSettings.setBookingDaysAhead(ctx, v); render()
+                lifecycleScope.launch { BookingSync.publishConfig(ctx) }
             }
         }
-        btnHours.setOnClickListener { BookingManager.showWorkHours(ctx) { render() } }
+        btnMinHours.setOnClickListener {
+            numberDialog("Минимум часов до занятия",
+                "Насколько заранее можно записаться через страницу?",
+                AppSettings.bookingMinHoursAhead(ctx), 1, 168, "часов") { v ->
+                AppSettings.setBookingMinHoursAhead(ctx, v); render()
+                lifecycleScope.launch { BookingSync.publishConfig(ctx) }
+            }
+        }
+        btnHours.setOnClickListener {
+            BookingManager.showWorkHours(ctx) {
+                render()
+                lifecycleScope.launch { BookingSync.publishConfig(ctx) }
+            }
+        }
         btnRequests.setOnClickListener { BookingManager.showRequests(ctx, db) { render() } }
     }
 
@@ -471,7 +502,7 @@ class SettingsFragment : Fragment() {
         swOffer.setOnCheckedChangeListener { _, on -> AppSettings.setWaitlistAutoOffer(ctx, on) }
     }
 
-    // ===== СОСТАВ ОТЧЁТА + CSV =====
+    // ===== СОСТАВ ОТЧЁТА + CSV + ЧЕКИ =====
     private fun setupReportBlocks(view: View) {
         val ctx = requireContext()
         val ids = listOf(
@@ -496,25 +527,93 @@ class SettingsFragment : Fragment() {
         val months = listOf(1, 3, 6, 12, 0)
         spPeriod.adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_item, periods)
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
         view.findViewById<Button>(R.id.btnExportCsv).setOnClickListener {
             val idx = spPeriod.selectedItemPosition
             status.text = "Готовим отчёт..."
             lifecycleScope.launch { exportCsv(months[idx], periods[idx], status) }
         }
+
         view.findViewById<Button>(R.id.btnClearPayments).setOnClickListener {
             AlertDialog.Builder(ctx)
                 .setTitle("Удалить все платежи?")
-                .setMessage("История оплат будет очищена. Балансы пересчитаются.\n\nСначала сделайте бэкап.")
+                .setMessage("История оплат будет очищена. Балансы пересчитаются.\n\nСначала автоматически делается бэкап.")
                 .setPositiveButton("Удалить всё") { _, _ ->
                     lifecycleScope.launch {
+                        backupBeforeMass("clear_payments")
                         db.paymentDao().clearAll()
                         BalanceCalculator.recalculateAll(db)
                         TodayWidgetProvider.refreshAll(ctx)
-                        status.text = "✅ Платежи удалены"
+                        status.text = "✅ Платежи удалены (бэкап сохранён)"
                     }
-                }.setNegativeButton("Отмена", null).show()
+                }
+                .setNegativeButton("Отмена", null).show()
+        }
+
+        // ===== ЧЕК САМОЗАНЯТОГО =====
+        val swReceipt = view.findViewById<SwitchCompat?>(R.id.swReceiptEnabled)
+        if (swReceipt != null) {
+            swReceipt.isChecked = ReceiptManager.enabled(ctx)
+            swReceipt.setOnCheckedChangeListener { _, on ->
+                ReceiptManager.setEnabled(ctx, on)
+                Toast.makeText(ctx, if (on) "Чеки включены" else "Чеки выключены", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val btnReceipt = view.findViewById<Button?>(R.id.btnReceiptSettings)
+        if (btnReceipt != null) {
+            btnReceipt.setOnClickListener { showReceiptSettingsDialog() }
+        } else {
+            Toast.makeText(ctx, "⚠️ Кнопка чека не найдена в разметке", Toast.LENGTH_LONG).show()
         }
     }
+
+    /** Реквизиты чека: имя исполнителя и ИНН. */
+    private fun showReceiptSettingsDialog() {
+        val ctx = requireContext()
+        val nameInput = EditText(ctx).apply {
+            hint = "Имя исполнителя (как в чеке)"
+            setText(ReceiptManager.name(ctx))
+            setTextColor(UiKit.textMain(ctx))
+            setHintTextColor(UiKit.textHint(ctx))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val innInput = EditText(ctx).apply {
+            hint = "ИНН (10 или 12 цифр, необязательно)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(ReceiptManager.inn(ctx))
+            setTextColor(UiKit.textMain(ctx))
+            setHintTextColor(UiKit.textHint(ctx))
+        }
+        val pad = UiKit.dp(ctx, 24)
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(ctx).apply {
+                text = "Эти данные попадут в чек самозанятого."
+                setTextColor(UiKit.textHint(ctx))
+                setPadding(0, 0, 0, UiKit.dp(ctx, 10))
+            })
+            addView(nameInput)
+            addView(innInput)
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("Реквизиты чека")
+            .setView(box)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val inn = innInput.text.toString().trim()
+                if (inn.isNotBlank() && inn.length != 10 && inn.length != 12) {
+                    Toast.makeText(ctx, "ИНН: 10 или 12 цифр", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                ReceiptManager.setName(ctx, nameInput.text.toString().trim())
+                ReceiptManager.setInn(ctx, inn)
+                Toast.makeText(ctx, "✅ Реквизиты сохранены", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
 
     private suspend fun exportCsv(monthsBack: Int, periodLabel: String, status: TextView) {
         val ctx = requireContext()
@@ -583,6 +682,14 @@ class SettingsFragment : Fragment() {
         val swCascade = view.findViewById<SwitchCompat>(R.id.switchCascadeDelete)
         val status = view.findViewById<TextView>(R.id.tvSyncQueueStatus)
         val btnConflicts = view.findViewById<Button>(R.id.btnResolveConflicts)
+        val tvPurgeDays = view.findViewById<TextView>(R.id.tvPurgeDays)
+        val btnPurgeDays = view.findViewById<Button>(R.id.btnPurgeDays)
+
+        fun renderPurge() {
+            val d = AppSettings.cloudPurgeDays(ctx)
+            tvPurgeDays.text = if (d == 0) "чистить сразу" else "$d дней"
+        }
+        renderPurge()
 
         fun refreshStatus() {
             lifecycleScope.launch {
@@ -591,7 +698,7 @@ class SettingsFragment : Fragment() {
                     append("В очереди: ${s.pending}")
                     if (s.failed > 0) append(" · ошибок: ${s.failed}")
                     if (s.conflicts > 0) append("\n⚠️ Конфликтов: ${s.conflicts}")
-                    if (s.lastSync.isNotBlank()) append("\nОтправлено: ${s.lastSync.replace("T", " ").take(16)}")
+                    if (s.lastSync.isNotBlank()) append("\nОтправлено: ${DateFmt.dateTime(s.lastSync)}")
                     if (!SupabaseClient.isConfigured()) append("\n⚠️ Supabase не настроен в коде")
                 }
                 btnConflicts.text = if (s.conflicts > 0) "⚠️ Конфликты (${s.conflicts})" else "Конфликтов нет"
@@ -606,15 +713,14 @@ class SettingsFragment : Fragment() {
         sw.setOnCheckedChangeListener { _, on ->
             prefs.edit { putBoolean("cloud_sync_enabled", on) }
             BackgroundTasks.applyAll(ctx); refreshStatus()
+            if (on) RealtimeManager.start(ctx) else RealtimeManager.stop()
         }
         swConflicts.setOnCheckedChangeListener { _, on -> AppSettings.setConflictDetection(ctx, on) }
         swCascade.setOnCheckedChangeListener { _, on -> AppSettings.setCascadeDelete(ctx, on) }
 
         view.findViewById<Button>(R.id.btnForceSync).setOnClickListener {
             Toast.makeText(ctx, "Отправляем очередь...", Toast.LENGTH_SHORT).show()
-            val req = OneTimeWorkRequestBuilder<SyncWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork("manual_sync", ExistingWorkPolicy.REPLACE, req)
+            SyncQueueManager.pushNow()
             status.postDelayed({ refreshStatus() }, 3000)
         }
         view.findViewById<Button>(R.id.btnEnqueueAll).setOnClickListener {
@@ -626,9 +732,6 @@ class SettingsFragment : Fragment() {
                         val n = SyncQueueManager.enqueueAll(db)
                         Toast.makeText(ctx, "В очередь: $n", Toast.LENGTH_LONG).show()
                         refreshStatus()
-                        val req = OneTimeWorkRequestBuilder<SyncWorker>()
-                            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-                        WorkManager.getInstance(ctx).enqueueUniqueWork("manual_sync", ExistingWorkPolicy.REPLACE, req)
                     }
                 }.setNegativeButton("Отмена", null).show()
         }
@@ -643,14 +746,26 @@ class SettingsFragment : Fragment() {
         view.findViewById<Button>(R.id.btnPurgeCloud).setOnClickListener {
             AlertDialog.Builder(ctx)
                 .setTitle("Очистить удалённые в облаке?")
-                .setMessage("Записи, помеченные удалёнными более ${AppSettings.cloudPurgeDays(ctx)} дней назад, будут удалены физически.")
+                .setMessage("Записи с is_deleted=true будут удалены физически (срок: ${AppSettings.cloudPurgeDays(ctx)} дн.). Сначала делается бэкап.")
                 .setPositiveButton("Очистить") { _, _ ->
                     lifecycleScope.launch {
+                        backupBeforeMass("purge")
                         val n = SupabaseClient.purgeOldDeleted(ctx)
                         Toast.makeText(ctx, "Удалено: $n", Toast.LENGTH_LONG).show()
                         refreshStatus()
                     }
                 }.setNegativeButton("Отмена", null).show()
+        }
+        btnPurgeDays.setOnClickListener {
+            numberDialog("Срок хранения удалённых",
+                "Через сколько дней физически удалять помеченные? 0 = сразу",
+                AppSettings.cloudPurgeDays(ctx), 0, 365, "дней") { v ->
+                AppSettings.setCloudPurgeDays(ctx, v); renderPurge()
+            }
+        }
+        view.findViewById<Button>(R.id.btnSyncDiagnostics).setOnClickListener {
+            SyncDiagnostics.show(ctx, db)
+            refreshStatus()
         }
         refreshStatus()
     }
@@ -987,8 +1102,7 @@ class SettingsFragment : Fragment() {
         if (files.isEmpty()) {
             Toast.makeText(ctx, "Автокопий пока нет", Toast.LENGTH_SHORT).show(); return
         }
-        val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
-        val labels = files.map { "${fmt.format(Date(it.lastModified()))} · ${it.length() / 1024} КБ" }.toTypedArray()
+        val labels = files.map { "${DateFmt.dateTime(it.lastModified())} · ${it.length() / 1024} КБ" }.toTypedArray()
         AlertDialog.Builder(ctx)
             .setTitle("Восстановить из автокопии")
             .setItems(labels) { _, which ->
@@ -1007,6 +1121,7 @@ class SettingsFragment : Fragment() {
         val ctx = requireContext()
         lifecycleScope.launch {
             try {
+                if (replace) backupBeforeMass("restore")
                 val msg = AutoBackupManager.restore(ctx, db, file, replace)
                 TodayWidgetProvider.refreshAll(ctx)
                 AlertDialog.Builder(ctx).setTitle("Восстановлено")
@@ -1035,6 +1150,7 @@ class SettingsFragment : Fragment() {
         status?.text = "Импортируем..."
         lifecycleScope.launch {
             try {
+                if (replace) backupBeforeMass("import")
                 val r = BackupManager.importFromJson(db, json, replace)
                 status?.text = "✅ Учеников ${r.students}, занятий ${r.lessons}, платежей ${r.payments}, ставок ${r.prices}"
                 TodayWidgetProvider.refreshAll(ctx)
@@ -1052,9 +1168,10 @@ class SettingsFragment : Fragment() {
         }
         view.findViewById<Button>(R.id.btnCleanDb).setOnClickListener {
             AlertDialog.Builder(ctx).setTitle("Очистить мусор?")
-                .setMessage("Будут удалены записи без учеников, дубликаты и помеченные на удаление.")
+                .setMessage("Будут удалены записи без учеников, дубликаты и помеченные на удаление. Сначала делается бэкап.")
                 .setPositiveButton("Очистить") { _, _ ->
                     lifecycleScope.launch {
+                        backupBeforeMass("clean")
                         val removed = Maintenance.clean(db)
                         status.text = "✅ Удалено: $removed\n\n" + Maintenance.scan(db).asText()
                         TodayWidgetProvider.refreshAll(ctx)
@@ -1067,8 +1184,7 @@ class SettingsFragment : Fragment() {
                 Toast.makeText(ctx, "Страховочных копий нет", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
-            val labels = copies.map { "${it.name}\n${fmt.format(Date(it.lastModified()))} · ${it.length() / 1024} КБ" }.toTypedArray()
+            val labels = copies.map { "${it.name}\n${DateFmt.dateTime(it.lastModified())} · ${it.length() / 1024} КБ" }.toTypedArray()
             AlertDialog.Builder(ctx)
                 .setTitle("Копии перед обновлением")
                 .setItems(labels) { _, which ->

@@ -13,8 +13,8 @@ class LessonActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val lessonId = intent.getLongExtra(NotificationHelper.EXTRA_LESSON_ID, -1L)
         if (lessonId <= 0) return
-
         val appContext = context.applicationContext
+        SyncQueueManager.appContext = appContext
         val action = intent.action
         val pending = goAsync()
 
@@ -25,12 +25,20 @@ class LessonActionReceiver : BroadcastReceiver() {
                     NotificationHelper.ACTION_CONDUCT -> {
                         val lesson = db.lessonDao().getById(lessonId)
                         if (lesson != null && lesson.status == 0) {
-                            db.lessonDao().updateLesson(lesson.copy(status = 1))
+                            val price = if (lesson.priceAtDate > 0) lesson.priceAtDate
+                            else PriceManager.lessonPrice(db, lesson)
+                            val saved = lesson.copy(
+                                status = 1, priceAtDate = price,
+                                updatedAt = SyncQueueManager.nowIso()
+                            )
+                            db.lessonDao().updateLesson(saved)
+                            SyncQueueManager.enqueueLesson(db, saved)
                             lesson.getStudentIdList().forEach { sid ->
                                 db.studentDao().getStudentById(sid)?.let {
                                     BalanceCalculator.recalculate(db, it)
                                 }
                             }
+                            JournalManager.autoSendIfNeeded(appContext, db, saved)
                         }
                         NotificationHelper.markNotified(appContext, lessonId)
                     }

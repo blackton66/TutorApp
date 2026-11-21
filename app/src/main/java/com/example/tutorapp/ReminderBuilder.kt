@@ -108,19 +108,14 @@ object ReminderBuilder {
 
         // === ФИНАНСЫ ===
         if (showFinance) {
-            val gross = payments.filter { !it.isRefund() && !it.isAdjustment() }.sumOf { it.amount }
             val refunds = payments.filter { it.isRefund() }.sumOf { -it.amount }
-            val conductedCost = lessons.filter { it.isBillable() }
-                .sumOf { l -> if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l) }
-            val moneyBalance = balance.remainingLessons * soloPrice
-
             sb.appendLine("💵 <b>ФИНАНСЫ</b>")
-            sb.appendLine("Внесено всего: ${money(gross)}")
+            sb.appendLine("Внесено всего: ${money(balance.moneyPaid)}")
             if (refunds > 0) sb.appendLine("Возвращено: ${money(refunds)}")
-            sb.appendLine("Стоимость проведённых: ${money(conductedCost)}")
+            sb.appendLine("Стоимость проведённых: ${money(balance.moneyEarned)}")
             when {
-                moneyBalance > 0 -> sb.appendLine("Баланс: <b>+${money(moneyBalance)}</b> (предоплата)")
-                moneyBalance < 0 -> sb.appendLine("🔴 Задолженность: <b>${money(-moneyBalance)}</b>")
+                balance.moneyBalance > 0 -> sb.appendLine("Баланс: <b>+${money(balance.moneyBalance)}</b> (предоплата)")
+                balance.moneyBalance < 0 -> sb.appendLine("🔴 Задолженность: <b>${money(balance.debtMoney)}</b>")
                 else -> sb.appendLine("Баланс: 0 ₽")
             }
             sb.appendLine()

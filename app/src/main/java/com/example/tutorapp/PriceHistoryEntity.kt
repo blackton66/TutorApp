@@ -17,5 +17,7 @@ data class PriceHistoryEntity(
     /** yyyy-MM-dd — с какой даты действует */
     val validFrom: String,
     val comment: String = "",
-    val createdAt: String = ""
+    val createdAt: String = "",
+    /** кто изменил: телефон / ПК / веб / авто-починка */
+    val updatedBy: String = ""
 )

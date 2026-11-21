@@ -1,107 +1,128 @@
 package com.example.tutorapp
 
-import kotlinx.coroutines.flow.first
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import android.content.Context
 
+/**
+ * Пересчёт балансов учеников.
+ * Основной баланс — денежный (внесено − стоимость проведённых).
+ * Урочный баланс оставлен справочно для абонементов/пакетов.
+ */
 object BalanceCalculator {
 
     data class Balance(
         val paidLessons: Int,
         val conductedLessons: Int,
-        val pricePerLesson: Double,
-        val expiredLessons: Int = 0,
-        val refundedLessons: Int = 0
-    ) {
-        val remainingLessons: Int get() = paidLessons - conductedLessons
-        val moneyBalance: Double get() = remainingLessons * pricePerLesson
-        val debtLessons: Int get() = (conductedLessons - paidLessons).coerceAtLeast(0)
-    }
+        val expiredLessons: Int,
+        val remainingLessons: Int,
+        val debtLessons: Int,
+        val moneyPaid: Double,
+        val moneyEarned: Double,
+        val moneyBalance: Double,
+        val debtMoney: Double
+    )
 
-    fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-
-    suspend fun forStudent(db: AppDatabase, student: StudentEntity): Balance {
-        // SUM учитывает возвраты (отрицательные lessonsCount)
-        val paid = db.paymentDao().totalPaidLessons(student.id)
-        val conducted = db.lessonDao().countConducted(student.id)
-        val payments = db.paymentDao().getPaymentsByStudentOnce(student.id)
+    private suspend fun compute(db: AppDatabase, student: StudentEntity): Balance {
+        val payments = db.paymentDao().getPaymentsByStudentOnce(student.id).filter { !it.isDeleted }
+        val moneyPaid = payments.sumOf { it.amount }
+        val paid = payments.sumOf { it.lessonsCount }
         val expired = payments.sumOf { it.expiredLessons }
-        val refunded = payments.filter { it.isRefund() }.sumOf { -it.lessonsCount }
-        return Balance(paid, conducted, student.pricePerLesson, expired, refunded)
+
+        val conductedList = db.lessonDao().getLessonsByStudent(student.id)
+            .filter { !it.isDeleted && it.isBillable() && student.id in it.getStudentIdList() }
+        val conducted = conductedList.size
+        val moneyEarned = conductedList.sumOf { PriceManager.lessonPrice(db, it) }
+
+        val remaining = paid - expired - conducted
+        val moneyBalance = moneyPaid - moneyEarned
+        return Balance(
+            paidLessons = paid - expired,
+            conductedLessons = conducted,
+            expiredLessons = expired,
+            remainingLessons = remaining,
+            debtLessons = if (remaining < 0) -remaining else 0,
+            moneyPaid = moneyPaid,
+            moneyEarned = moneyEarned,
+            moneyBalance = moneyBalance,
+            debtMoney = if (moneyBalance < 0) -moneyBalance else 0.0
+        )
     }
+
+    suspend fun forStudent(db: AppDatabase, student: StudentEntity): Balance = compute(db, student)
 
     suspend fun recalculate(db: AppDatabase, student: StudentEntity): Balance {
-        val b = forStudent(db, student)
-        if (student.totalLessonsPaid != b.paidLessons ||
-            student.totalLessonsSpent != b.conductedLessons
-        ) {
-            db.studentDao().updateStudent(
-                student.copy(
-                    totalLessonsPaid = b.paidLessons,
-                    totalLessonsSpent = b.conductedLessons
-                )
+        val b = compute(db, student)
+        val newPaid = b.paidLessons
+        val newSpent = b.conductedLessons
+        if (student.totalLessonsPaid != newPaid || student.totalLessonsSpent != newSpent) {
+            val updated = student.copy(
+                totalLessonsPaid = newPaid,
+                totalLessonsSpent = newSpent,
+                updatedAt = SyncQueueManager.nowIso()
             )
+            db.studentDao().updateStudent(updated)
+            SyncQueueManager.enqueueStudent(db, updated)
         }
         return b
     }
 
     suspend fun recalculateAll(db: AppDatabase) {
-        db.studentDao().getAllStudents().first()
+        db.studentDao().getAllStudentsOnce()
             .filter { !it.isDeleted }
             .forEach { recalculate(db, it) }
     }
 
     suspend fun unfreezeExpired(db: AppDatabase) {
-        val t = today()
-        db.studentDao().getAllStudents().first()
-            .filter { !it.isDeleted && it.frozenUntil.isNotBlank() && it.frozenUntil < t }
-            .forEach { db.studentDao().updateStudent(it.copy(frozenUntil = "")) }
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        db.studentDao().getAllStudentsOnce()
+            .filter { !it.isDeleted && it.frozenUntil.isNotBlank() && it.frozenUntil < today }
+            .forEach { s ->
+                val updated = s.copy(frozenUntil = "", updatedAt = SyncQueueManager.nowIso())
+                db.studentDao().updateStudent(updated)
+                SyncQueueManager.enqueueStudent(db, updated)
+            }
     }
 
     /**
-     * Обработка истёкших абонементов.
-     * Вызывается воркером; сжигает неиспользованные занятия, если включено.
+     * Сжигание неиспользованных занятий по истёкшим абонементам.
+     * Проведённые занятия распределяются FIFO по платежам, сгорает только остаток.
      */
-    suspend fun processExpiredSubscriptions(db: AppDatabase, context: android.content.Context): Int {
-        if (!AppSettings.expiryEnabled(context)) return 0
-        val today = today()
-        val expired = db.paymentDao().getExpiredUnprocessed(today)
+    suspend fun processExpiredSubscriptions(db: AppDatabase, context: Context): Int {
+        if (!AppSettings.burnExpired(context)) return 0
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         var burned = 0
 
-        expired.forEach { p ->
-            val refunds = db.paymentDao().getRefundsOf(p.id).sumOf { -it.lessonsCount }
-            val available = p.lessonsCount - refunds
-            if (available <= 0) {
-                db.paymentDao().setExpiredLessons(p.id, 0)
-                return@forEach
+        db.studentDao().getAllStudentsOnce().filter { !it.isDeleted }.forEach { s ->
+            val payments = db.paymentDao().getPaymentsByStudentOnce(s.id)
+                .filter { !it.isDeleted && !it.isRefund() && !it.isAdjustment() }
+            val expired = payments.filter {
+                it.validUntil.isNotBlank() && it.validUntil < today && it.expiredLessons == 0
             }
-            // сколько занятий ученик реально успел провести после этого платежа
-            val student = db.studentDao().getStudentById(p.studentId) ?: return@forEach
-            val usedFromThis = minOf(available, maxOf(0, student.totalLessonsSpent))
-            val unused = available - usedFromThis
+            if (expired.isEmpty()) return@forEach
 
-            if (unused > 0 && AppSettings.burnExpired(context)) {
-                // записываем корректировку «сгорело»
-                db.paymentDao().insert(
-                    PaymentEntity(
-                        studentId = p.studentId,
-                        amount = 0.0,
-                        lessonsCount = -unused,
-                        type = p.type,
-                        date = p.validUntil,
-                        kind = "ADJUSTMENT",
-                        refundOfId = p.id,
-                        reason = "Абонемент истёк ${UiKit.humanDate(p.validUntil)}",
-                        updatedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
-                    )
-                )
-                burned += unused
+            val conducted = db.lessonDao().getLessonsByStudent(s.id)
+                .count { !it.isDeleted && it.isBillable() && s.id in it.getStudentIdList() }
+            var remainingConducted = conducted
+
+            val unusedMap = mutableMapOf<Long, Int>()
+            payments.sortedBy { it.date }.forEach { p ->
+                val refunds = db.paymentDao().getRefundsOf(p.id).sumOf { -it.lessonsCount }
+                val net = p.lessonsCount - refunds
+                val allocated = minOf(net, remainingConducted)
+                remainingConducted -= allocated
+                unusedMap[p.id] = net - allocated
             }
-            db.paymentDao().setExpiredLessons(p.id, unused)
+
+            expired.forEach { p ->
+                val unused = unusedMap[p.id] ?: 0
+                if (unused > 0) {
+                    val updated = p.copy(expiredLessons = unused, updatedAt = SyncQueueManager.nowIso())
+                    db.paymentDao().update(updated)
+                    SyncQueueManager.enqueuePayment(db, updated)
+                    burned += unused
+                }
+            }
+            recalculate(db, s)
         }
-
-        if (burned > 0) recalculateAll(db)
         return burned
     }
 }

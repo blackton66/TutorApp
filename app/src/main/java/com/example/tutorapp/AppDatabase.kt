@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BackupLogEntity::class,
         BookingRequestEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -224,7 +224,7 @@ abstract class AppDatabase : RoomDatabase() {
             db.execSQL("CREATE INDEX IF NOT EXISTS index_sync_queue_createdAt ON sync_queue(createdAt)")
         }
 
-        // ---------- НОВЫЕ ТАБЛИЦЫ ----------
+        // ---------- ТАБЛИЦЫ ЭТАПА 6+ ----------
         private fun createNewTables(db: SupportSQLiteDatabase) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS `price_history` (
                 `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -233,7 +233,8 @@ abstract class AppDatabase : RoomDatabase() {
                 `groupPrice` REAL NOT NULL DEFAULT 0,
                 `validFrom` TEXT NOT NULL,
                 `comment` TEXT NOT NULL DEFAULT '',
-                `createdAt` TEXT NOT NULL DEFAULT ''
+                `createdAt` TEXT NOT NULL DEFAULT '',
+                `updatedBy` TEXT NOT NULL DEFAULT ''
             )""")
             db.execSQL("CREATE INDEX IF NOT EXISTS index_price_history_studentId ON price_history(studentId)")
             db.execSQL("CREATE INDEX IF NOT EXISTS index_price_history_validFrom ON price_history(validFrom)")
@@ -305,15 +306,25 @@ abstract class AppDatabase : RoomDatabase() {
             seedPriceHistory(db)
         }
 
-        private fun migration(from: Int) = object : Migration(from, 14) {
+        private fun migration(from: Int) = object : Migration(from, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 try {
                     upgrade(db)
-                    Log.d(TAG, "миграция $from → 14 успешна")
+                    Log.d(TAG, "миграция $from → 15 успешна")
                 } catch (e: Exception) {
-                    Log.e(TAG, "миграция $from → 14 провалилась: ${e.message}")
+                    Log.e(TAG, "миграция $from → 15 провалилась: ${e.message}")
                     migrationError = e.message
                     throw e
+                }
+            }
+        }
+
+        /** 14 → 15: колонка автора ставок. */
+        private val migration14to15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cols = columns(db, "price_history")
+                if (!cols.contains("updatedBy")) {
+                    db.execSQL("ALTER TABLE price_history ADD COLUMN updatedBy TEXT NOT NULL DEFAULT ''")
                 }
             }
         }
@@ -330,7 +341,8 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(
                         migration(1), migration(2), migration(3), migration(4), migration(5),
                         migration(6), migration(7), migration(8), migration(9), migration(10),
-                        migration(11), migration(12), migration(13)
+                        migration(11), migration(12), migration(13), migration(14),
+                        migration14to15
                     )
                     .build()
             } catch (e: Exception) {
