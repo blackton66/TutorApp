@@ -4,97 +4,74 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.example.tutorapp.UiKit
 import org.json.JSONArray
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
+/** Экран «Оплата из пуша» в общем стиле приложения + тонкая настройка ловли. */
 class BankPushActivity : Activity() {
 
-    private data class S(
-        val id: Long,
-        val name: String,
-        val parent: String,
-        val phone: String,
-        val archived: Boolean
-    )
+    private data class S(val id: Long, val name: String, val parent: String, val phone: String, val archived: Boolean)
 
-    private lateinit var pushInput: EditText
-    private lateinit var amountInput: EditText
-    private lateinit var dateInput: EditText
-    private lateinit var lessonsInput: EditText
-    private lateinit var newPayerInput: EditText
+    private lateinit var pushInput: TextView
+    private lateinit var amountInput: TextView
+    private lateinit var dateInput: TextView
+    private lateinit var lessonsInput: TextView
+    private lateinit var newPayerInput: TextView
     private lateinit var preview: TextView
     private lateinit var studentSpinner: Spinner
     private lateinit var payerSpinner: Spinner
     private lateinit var newPayerCheck: CheckBox
-    private lateinit var cashRadio: RadioButton
-    private lateinit var root: LinearLayout
+    private lateinit var listenerBtn: TextView
+    private lateinit var card: LinearLayout
+
     private var students = listOf<S>()
     private var parsed: ParsedPush? = null
+    private var isCash = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        val dp = resources.displayMetrics.density
-        fun d(v: Int) = (v * dp).toInt()
+        card = UiKit.card(this)
+        card.addView(UiKit.screenTitle(this, "💳 Оплата из пуша"))
+        card.addView(TextView(this).apply {
+            text = "Вставьте уведомление банка — сумма, плательщик и ученик подставятся сами."
+            textSize = 12f
+            setTextColor(UiKit.textHint(this@BankPushActivity))
+            setPadding(0, 0, 0, UiKit.dp(this@BankPushActivity, 12))
+        })
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(d(16), d(16), d(16), d(16))
-        }
-        scroll.addView(root)
-        setContentView(scroll)
-
-        root.addView(
-            TextView(this).apply {
-                text = "Оплата из банковского пуша"
-                textSize = 19f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, 0, 0, d(6))
-            }
-        )
-        root.addView(
-            TextView(this).apply {
-                text = "Вставьте уведомление банка — сумма, плательщик и ученик подставятся сами."
-                textSize = 12f
-                setPadding(0, 0, 0, d(12))
-            }
-        )
-
-        pushInput = EditText(this).apply {
-            hint = "Текст пуша / SMS о поступлении"
+        // ---------- ПУШ ----------
+        card.addView(UiKit.sectionTitle(this, "Текст поступления"))
+        pushInput = TextView(this).apply {
+            hint = "Текст пуша или SMS о поступлении"
             textSize = 14f
             minLines = 2
             gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            background = UiKit.roundedInt(UiKit.fieldBg(this@BankPushActivity), 12, this@BankPushActivity)
+            setPadding(UiKit.dp(this@BankPushActivity, 12), UiKit.dp(this@BankPushActivity, 10),
+                UiKit.dp(this@BankPushActivity, 12), UiKit.dp(this@BankPushActivity, 10))
         }
-        root.addView(pushInput)
+        card.addView(pushInput)
         pushInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -103,127 +80,285 @@ class BankPushActivity : Activity() {
             }
         })
 
-        val pasteRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(pasteRow)
-        pasteRow.addView(
-            Button(this).apply {
-                text = "Вставить из буфера"
-                textSize = 13f
-                isAllCaps = false
-                setOnClickListener {
-                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                    pushInput.setText(text)
-                }
-            }
-        )
+        val pasteRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(this@BankPushActivity, 8) }
+        }
+        pasteRow.addView(UiKit.secondaryButton(this, "📋 Вставить из буфера") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            pushInput.setText(cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty())
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(pasteRow)
 
         preview = TextView(this).apply {
             textSize = 13f
-            setPadding(0, d(8), 0, d(8))
+            setTextColor(UiKit.accent(this@BankPushActivity))
+            setPadding(0, UiKit.dp(this@BankPushActivity, 8), 0, UiKit.dp(this@BankPushActivity, 4))
         }
-        root.addView(preview)
+        card.addView(preview)
 
-        amountInput = EditText(this).apply { hint = "Сумма, ₽"; textSize = 14f; setSingleLine(true) }
-        root.addView(amountInput)
-
-        dateInput = EditText(this).apply { hint = "Дата (дд.мм.гггг)"; textSize = 14f; setSingleLine(true) }
-        dateInput.setText(SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date()))
-        root.addView(dateInput)
-
-        lessonsInput = EditText(this).apply { hint = "Занятий (0 = только деньги)"; textSize = 14f; setSingleLine(true) }
-        lessonsInput.setText("0")
-        root.addView(lessonsInput)
-
-        root.addView(
-            TextView(this).apply { text = "Ученик"; textSize = 13f; setPadding(0, d(10), 0, d(2)) }
+        // ---------- ОПЛАТА ----------
+        card.addView(UiKit.sectionTitle(this, "Оплата"))
+        val (amountRow, amountField, _) = UiKit.fieldRow(
+            this, android.R.drawable.ic_menu_gallery, "Сумма, ₽",
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, suffix = "₽"
         )
-        studentSpinner = Spinner(this)
-        root.addView(studentSpinner)
+        amountInput = amountField
+        card.addView(amountRow)
+
+        val (dateRow, dateField, _) = UiKit.fieldRow(
+            this, android.R.drawable.ic_menu_today, "Дата (дд.мм.гггг)",
+            InputType.TYPE_CLASS_DATETIME, initial = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
+        )
+        dateInput = dateField
+        card.addView(dateRow)
+
+        val (lessonsRow, lessonsField, _) = UiKit.fieldRow(
+            this, android.R.drawable.ic_menu_agenda, "Занятий (0 = только деньги)",
+            InputType.TYPE_CLASS_NUMBER, initial = "0"
+        )
+        lessonsInput = lessonsField
+        card.addView(lessonsRow)
+
+        card.addView(spinnerLabel("Ученик"))
+        studentSpinner = styledSpinner()
+        card.addView(studentSpinner)
         studentSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
-                refreshPayers()
-            }
+            override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) { refreshPayers() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
-        root.addView(
-            TextView(this).apply { text = "Плательщик"; textSize = 13f; setPadding(0, d(10), 0, d(2)) }
-        )
-        payerSpinner = Spinner(this)
-        root.addView(payerSpinner)
+        card.addView(spinnerLabel("Плательщик"))
+        payerSpinner = styledSpinner()
+        card.addView(payerSpinner)
 
-        newPayerCheck = CheckBox(this).apply { text = "Добавить нового плательщика"; textSize = 13f }
-        root.addView(newPayerCheck)
-
-        newPayerInput = EditText(this).apply { hint = "Имя нового плательщика"; textSize = 14f; setSingleLine(true) }
-        root.addView(newPayerInput)
-
-        val rg = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val transferRadio = RadioButton(this).apply { text = "Перевод"; isChecked = true; textSize = 13f }
-        cashRadio = RadioButton(this).apply { text = "Наличные"; textSize = 13f }
-        rg.addView(transferRadio)
-        rg.addView(cashRadio)
-        root.addView(rg)
-
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(btnRow)
-        btnRow.addView(
-            Button(this).apply {
-                text = "Создать оплату"
-                textSize = 14f
-                isAllCaps = false
-                setOnClickListener { save() }
-            }
-        )
-        btnRow.addView(
-            Button(this).apply {
-                text = "Закрыть"
-                textSize = 14f
-                isAllCaps = false
-                setOnClickListener { finish() }
-            }
-        )
-
-        val autoCheck = CheckBox(this).apply {
-            text = "Создавать оплату автоматически, без подтверждения"
+        newPayerCheck = CheckBox(this).apply {
+            text = "Добавить нового плательщика"
             textSize = 13f
-            isChecked = BankPushIntake.autoCreate(this@BankPushActivity)
-            setOnCheckedChangeListener { _, on ->
-                BankPushIntake.setAutoCreate(this@BankPushActivity, on)
-            }
+            setTextColor(UiKit.textMain(this@BankPushActivity))
         }
-        root.addView(autoCheck)
+        card.addView(newPayerCheck)
 
-        listenerBtn = Button(this).apply {
-            textSize = 13f
-            isAllCaps = false
-            setOnClickListener {
-                if (BankPushPermissions.isListenerEnabled(this@BankPushActivity)) {
-                    Toast.makeText(this@BankPushActivity, "Доступ к уведомлениям уже выдан", Toast.LENGTH_SHORT).show()
-                } else {
-                    BankPushPermissions.openListenerSettings(this@BankPushActivity)
-                }
-            }
-        }
-        root.addView(listenerBtn)
+        val (newPayerRow, newPayerField, _) = UiKit.fieldRow(
+            this, android.R.drawable.ic_menu_myplaces, "Имя нового плательщика",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        )
+        newPayerInput = newPayerField
+        card.addView(newPayerRow)
 
-        val smsBtn = Button(this).apply {
-            text = "Разрешить приём SMS"
-            textSize = 13f
-            isAllCaps = false
-            setOnClickListener { BankPushPermissions.requestSms(this@BankPushActivity, 777) }
+        val typeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(this@BankPushActivity, 6) }
         }
-        root.addView(smsBtn)
+        val transferBtn = typeChip("Перевод", true)
+        val cashBtn = typeChip("Наличные", false)
+        transferBtn.setOnClickListener { isCash = false; paintChips(transferBtn, cashBtn) }
+        cashBtn.setOnClickListener { isCash = true; paintChips(transferBtn, cashBtn) }
+        typeRow.addView(transferBtn); typeRow.addView(cashBtn)
+        card.addView(typeRow)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(this@BankPushActivity, 14) }
+        }
+        btnRow.addView(UiKit.primaryButton(this, "Создать оплату") { save() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = UiKit.dp(this@BankPushActivity, 10) }
+        })
+        btnRow.addView(UiKit.secondaryButton(this, "Закрыть") { finish() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(btnRow)
+
+        // ---------- АВТОМАТИКА И ЛОВЛЯ ----------
+        card.addView(UiKit.sectionTitle(this, "Ловля пушей и SMS"))
+
+        listenerBtn = UiKit.secondaryButton(this, "") {
+            if (BankPushPermissions.isListenerEnabled(this@BankPushActivity)) {
+                Toast.makeText(this@BankPushActivity, "Доступ к уведомлениям уже выдан", Toast.LENGTH_SHORT).show()
+            } else {
+                BankPushPermissions.openListenerSettings(this@BankPushActivity)
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = UiKit.dp(this@BankPushActivity, 8) }
+        }
+        card.addView(listenerBtn)
+
+        card.addView(switchRow("Строго только банки из списка", BankPushSettings.strictPackages(this)) {
+            BankPushSettings.setStrictPackages(this, it)
+        })
+        card.addView(switchRow("Принимать SMS о поступлении", BankPushSettings.smsEnabled(this)) {
+            BankPushSettings.setSmsEnabled(this, it)
+        })
+        card.addView(switchRow("Создавать оплату автоматически", BankPushSettings.autoCreate(this)) {
+            BankPushSettings.setAutoCreate(this, it)
+        })
+
+        val (minRow, minField, _) = UiKit.fieldRow(
+            this, android.R.drawable.ic_menu_gallery, "Минимальная сумма, ₽ (0 = любая)",
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
+            initial = fmtNum(BankPushSettings.minAmount(this))
+        )
+        card.addView(minRow)
+
+        card.addView(listEditor(
+            "Пакеты банков (через запятую)",
+            BankPushSettings.packages(this).joinToString(", "),
+            BankPushSettings.DEFAULT_PACKAGES
+        ) { BankPushSettings.setPackages(this, it) })
+
+        card.addView(listEditor(
+            "Ключевые слова поступления",
+            BankPushSettings.keywords(this).joinToString(", "),
+            BankPushSettings.DEFAULT_KEYWORDS
+        ) { BankPushSettings.setKeywords(this, it) })
+
+        card.addView(listEditor(
+            "Игнорировать, если есть слова",
+            BankPushSettings.ignoreWords(this).joinToString(", "),
+            BankPushSettings.DEFAULT_IGNORE
+        ) { BankPushSettings.setIgnoreWords(this, it) })
+
+        card.addView(UiKit.secondaryButton(this, "Сбросить списки к стандартным") {
+            BankPushSettings.resetDefaults(this)
+            recreate()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(this@BankPushActivity, 8) }
+        })
+
+        setContentView(ScrollView(this).apply {
+            addView(card); isVerticalScrollBarEnabled = false
+        })
+        window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
 
         refreshListenerState()
         BankPushPermissions.requestNotifications(this, 778)
         intent?.getStringExtra("push_text")?.let { pushInput.setText(it) }
-
         loadStudents()
     }
 
-    private lateinit var listenerBtn: Button
+    override fun onResume() {
+        super.onResume()
+        if (::listenerBtn.isInitialized) refreshListenerState()
+    }
+
+    // ================= ВИДЖЕТЫ =================
+
+    private fun spinnerLabel(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        setTextColor(UiKit.textHint(this@BankPushActivity))
+        setPadding(0, UiKit.dp(this@BankPushActivity, 10), 0, UiKit.dp(this@BankPushActivity, 2))
+    }
+
+    private fun styledSpinner() = Spinner(this).apply {
+        background = UiKit.roundedInt(UiKit.fieldBg(this@BankPushActivity), 12, this@BankPushActivity)
+        setPadding(UiKit.dp(this@BankPushActivity, 8), 0, UiKit.dp(this@BankPushActivity, 8), 0)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun typeChip(text: String, selected: Boolean) = TextView(this).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        textSize = 13f
+        setPadding(0, UiKit.dp(this@BankPushActivity, 10), 0, UiKit.dp(this@BankPushActivity, 10))
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginEnd = UiKit.dp(this@BankPushActivity, 6) }
+        tag = selected
+        paintChip(this)
+    }
+
+    private fun paintChip(v: TextView) {
+        val on = v.tag == true
+        v.setTextColor(if (on) android.graphics.Color.WHITE else UiKit.accent(this))
+        v.background = if (on) UiKit.roundedInt(UiKit.accent(this), 12, this)
+        else UiKit.outlined(12, UiKit.accent(this), this)
+    }
+
+    private fun paintChips(a: TextView, b: TextView) {
+        a.tag = true; b.tag = false
+        paintChip(a); paintChip(b)
+    }
+
+    private fun switchRow(label: String, initial: Boolean, onChange: (Boolean) -> Unit) =
+        CheckBox(this).apply {
+            text = label
+            textSize = 13f
+            isChecked = initial
+            setTextColor(UiKit.textMain(this@BankPushActivity))
+            setOnCheckedChangeListener { _, on -> onChange(on) }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+    private fun listEditor(
+        label: String,
+        initial: String,
+        defaults: List<String>,
+        onSave: (Set<String>) -> Unit
+    ): LinearLayout {
+        val ctx = this
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(ctx, 10) }
+        }
+        box.addView(TextView(ctx).apply {
+            text = label
+            textSize = 12f
+            setTextColor(UiKit.textHint(ctx))
+        })
+        val input = TextView(ctx).apply {
+            setText(initial)
+            textSize = 12f
+            minLines = 2
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            background = UiKit.roundedInt(UiKit.fieldBg(ctx), 12, ctx)
+            setPadding(UiKit.dp(ctx, 10), UiKit.dp(ctx, 8), UiKit.dp(ctx, 10), UiKit.dp(ctx, 8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(ctx, 4) }
+        }
+        box.addView(input)
+        box.addView(UiKit.secondaryButton(ctx, "Сохранить список") {
+            val set = input.text.toString()
+                .split(Regex("[,;\n]"))
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .toSet()
+            if (set.isEmpty()) {
+                Toast.makeText(ctx, "Список не может быть пустым", Toast.LENGTH_SHORT).show()
+                return@secondaryButton
+            }
+            onSave(set)
+            Toast.makeText(ctx, "Сохранено: ${set.size} элем.", Toast.LENGTH_SHORT).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(ctx, 6) }
+        })
+        return box
+    }
 
     private fun refreshListenerState() {
         listenerBtn.text = if (BankPushPermissions.isListenerEnabled(this))
@@ -232,12 +367,7 @@ class BankPushActivity : Activity() {
             "🔔 Разрешить доступ к уведомлениям"
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::listenerBtn.isInitialized) refreshListenerState()
-    }
-
-    // ================= Логика =================
+    // ================= ЛОГИКА =================
 
     private fun currentStudent(): S? =
         studentSpinner.selectedItemPosition.takeIf { it in students.indices }?.let { students[it] }
@@ -247,8 +377,7 @@ class BankPushActivity : Activity() {
         PayersStore.ensureSeed(this, s.id, s.parent, s.name, s.phone)
         val payers = PayersStore.forStudent(this, s.id)
         payerSpinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
+            this, android.R.layout.simple_spinner_dropdown_item,
             payers.map { it.name + if (it.isPrimary) " ★" else "" }
         )
     }
@@ -280,9 +409,14 @@ class BankPushActivity : Activity() {
         thread {
             val list = mutableListOf<S>()
             runCatching {
-                val conn = openGet("students?select=id,name,last_name,parent_name,phone,is_archived,is_deleted&order=id.asc")
-                val body = conn.inputStream.bufferedReader().readText()
-                val arr = JSONArray(body)
+                val c = java.net.URL("${BankNet.URL}/rest/v1/students?select=id,name,last_name,parent_name,phone,is_archived,is_deleted&order=id.asc")
+                    .openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "GET"
+                c.connectTimeout = 8000
+                c.readTimeout = 15000
+                c.setRequestProperty("apikey", BankNet.KEY)
+                c.setRequestProperty("Authorization", "Bearer ${BankNet.KEY}")
+                val arr = JSONArray(c.inputStream.bufferedReader().readText())
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     if (o.optBoolean("is_deleted")) continue
@@ -300,8 +434,7 @@ class BankPushActivity : Activity() {
             runOnUiThread {
                 students = list.filter { !it.archived }
                 studentSpinner.adapter = ArrayAdapter(
-                    this,
-                    android.R.layout.simple_spinner_dropdown_item,
+                    this, android.R.layout.simple_spinner_dropdown_item,
                     students.map { it.name }
                 )
                 refreshPayers()
@@ -329,12 +462,12 @@ class BankPushActivity : Activity() {
             val idx = payerSpinner.selectedItemPosition
             payers.getOrNull(idx)?.name ?: s.parent.ifBlank { s.name }
         }
-        val card = parsed?.cardTail?.let { " · карта *$it" }.orEmpty()
-        val comment = "Плательщик: $payerName$card · из пуша"
-        val type = if (cashRadio.isChecked) "CASH" else "TRANSFER"
+        val cardTail = parsed?.cardTail?.let { " · карта *$it" }.orEmpty()
+        val comment = "Плательщик: $payerName$cardTail · из пуша"
+        val type = if (isCash) "CASH" else "TRANSFER"
 
         thread {
-            val ok = postPayment(s.id, amount, lessons, type, dateIso, comment)
+            val ok = BankPayPoster.post(this, s.id, amount, lessons, type, dateIso, comment)
             runOnUiThread {
                 Toast.makeText(
                     this,
@@ -347,71 +480,14 @@ class BankPushActivity : Activity() {
     }
 
     private fun parseDate(s: String): String? {
-        val p = s.trim().split(Regex("[./\\-]"))
+        val p = s.trim().split(Regex("[./-]"))
         if (p.size != 3) return null
-        val d = p[0].toIntOrNull()
-        val m = p[1].toIntOrNull()
-        val y = p[2].toIntOrNull()
+        val d = p[0].toIntOrNull(); val m = p[1].toIntOrNull(); val y = p[2].toIntOrNull()
         if (d == null || m == null || y == null) return null
         return "%04d-%02d-%02d".format(y, m, d)
     }
 
-    // ================= Облако =================
-
-    private fun openGet(path: String): HttpURLConnection {
-        val c = URL("${BankNet.URL}/rest/v1/$path").openConnection() as HttpURLConnection
-        c.requestMethod = "GET"
-        c.connectTimeout = 8000
-        c.readTimeout = 15000
-        c.setRequestProperty("apikey", BankNet.KEY)
-        c.setRequestProperty("Authorization", "Bearer ${BankNet.KEY}")
-        return c
-    }
-
-    private fun deviceTag(): String =
-        getSharedPreferences("itutor_device", MODE_PRIVATE).getString("tag", null)
-            ?: ("Android-" + android.os.Build.MODEL).also {
-                getSharedPreferences("itutor_device", MODE_PRIVATE).edit().putString("tag", it).apply()
-            }
-
-    private fun postPayment(
-        studentId: Long,
-        amount: Double,
-        lessons: Int,
-        type: String,
-        date: String,
-        comment: String
-    ): Boolean = runCatching {
-        val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
-        val body = JSONObject()
-            .put("student_id", studentId)
-            .put("amount", amount)
-            .put("lessons_count", lessons)
-            .put("type", type)
-            .put("date", date)
-            .put("comment", comment)
-            .put("kind", "PAYMENT")
-            .put("refund_of_id", 0)
-            .put("reason", "")
-            .put("valid_until", "")
-            .put("expired_lessons", 0)
-            .put("is_deleted", false)
-            .put("updated_at", stamp)
-            .put("updated_by", deviceTag())
-            .toString()
-
-        val c = URL("${BankNet.URL}/rest/v1/payments").openConnection() as HttpURLConnection
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.connectTimeout = 8000
-        c.readTimeout = 15000
-        c.setRequestProperty("apikey", BankNet.KEY)
-        c.setRequestProperty("Authorization", "Bearer ${BankNet.KEY}")
-        c.setRequestProperty("Content-Type", "application/json")
-        c.setRequestProperty("Prefer", "return=minimal")
-        c.outputStream.use { it.write("[$body]".toByteArray()) }
-        c.responseCode in 200..299
-    }.getOrDefault(false)
+    private fun fmtNum(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()
 
     companion object {
         fun start(context: Context) {

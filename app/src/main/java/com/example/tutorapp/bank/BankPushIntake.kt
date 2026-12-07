@@ -1,46 +1,34 @@
 package com.example.tutorapp.bank
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Приём текста пуша/SMS: разбор, дедупликация, уведомление с действиями или автосоздание. */
+/** Приём распознанного банковского пуша/SMS: дедуп, авто-создание или черновик-уведомление. */
 object BankPushIntake {
 
     private const val PREFS = "itutor_bank_intake"
     private const val KEY_DUPS = "dups"
-    private const val KEY_AUTO = "auto_create"
     private const val CHANNEL = "itutor_bank_push"
 
-    private val BANK_PACKAGES = listOf(
-        "sberbank", "sber_bank", "sbank", "vtb", "tinkoff", "tbank", "t-bank",
-        "alfa", "alfabank", "gazprombank", "gpb", "raiffeisen", "otp",
-        "sovcom", "halva", "mtsbank", "mts_bank", "yoomoney", "yandex.money",
-        "postbank", "uralsib", "openbank", "rocketbank", "monobank", "privat"
-    )
-
-    private val KEYWORDS = Regex(
-        """(?i)(поступлени|зачислени|пополнени|перевод вам|получен перевод|входящий перевод|cash ?in)"""
-    )
-
-    fun autoCreate(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO, false)
-
-    fun setAutoCreate(ctx: Context, v: Boolean) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO, v).apply()
-    }
+    fun autoCreate(ctx: Context): Boolean = BankPushSettings.autoCreate(ctx)
 
     fun onText(ctx: Context, source: String, text: String) {
         if (text.isBlank()) return
-        if (!isBankish(source, text)) return
+        val s = BankPushSettings
+        if (source.startsWith("sms:") && !s.smsEnabled(ctx)) return
+        if (s.isIgnored(ctx, text)) return
+
         val p = BankPushParser.parse(text) ?: return
+        if (p.amount < s.minAmount(ctx)) return
+        if (!isBankish(ctx, source, text)) return
         if (isDup(ctx, p.raw)) return
         markDup(ctx, p.raw)
 
@@ -61,74 +49,49 @@ object BankPushIntake {
         }
     }
 
-    fun notifyResult(ctx: Context, ok: Boolean, amount: Double, payer: String) {
-        notifySimple(
-            ctx,
-            if (ok) "✅ Оплата создана: ${amount.toInt()} ₽ · $payer"
-            else "⚠️ Не удалось создать оплату ${amount.toInt()} ₽ · $payer"
-        )
+    private fun isBankish(ctx: Context, source: String, text: String): Boolean {
+        val src = source.lowercase()
+        if (src.startsWith("sms:")) return true
+        val s = BankPushSettings
+        if (s.isBankPackage(ctx, src)) return true
+        return !s.strictPackages(ctx) && s.matchesKeyword(ctx, text)
     }
 
-    private fun isBankish(source: String, text: String): Boolean {
-        val pkg = source.lowercase()
-        if (BANK_PACKAGES.any { pkg.contains(it) }) return true
-        if (pkg.startsWith("sms:")) return true
-        return KEYWORDS.containsMatchIn(text)
-    }
+    // ================= ДЕДУП =================
 
     private fun isDup(ctx: Context, raw: String): Boolean {
         val set = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet(KEY_DUPS, emptySet()) ?: emptySet()
-        return set.contains(hash(raw))
+        return set.contains(raw.hashCode().toString())
     }
 
     private fun markDup(ctx: Context, raw: String) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val set = (prefs.getStringSet(KEY_DUPS, emptySet()) ?: emptySet()).toMutableSet()
-        set.add(hash(raw))
-        while (set.size > 100) set.remove(set.first())
+        val base = prefs.getStringSet(KEY_DUPS, emptySet()) ?: emptySet()
+        val set = base.toMutableSet()
+        set.add(raw.hashCode().toString())
+        while (set.size > 300) {
+            val oldest = set.firstOrNull() ?: break
+            set.remove(oldest)
+        }
         prefs.edit().putStringSet(KEY_DUPS, set).apply()
     }
 
-    private fun hash(s: String): String = "${s.length}:${s.hashCode()}"
-
-    // ================= Уведомления (совместимо с API 24) =================
+    // ================= УВЕДОМЛЕНИЯ =================
 
     private fun ensureChannel(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(
-                        CHANNEL,
-                        "Банковские поступления",
-                        NotificationManager.IMPORTANCE_HIGH
-                    )
+                    NotificationChannel(CHANNEL, "Оплаты из пушей", NotificationManager.IMPORTANCE_HIGH)
                 )
             }
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun builder(ctx: Context): Notification.Builder =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CHANNEL)
-        else Notification.Builder(ctx)
+    private fun builder(ctx: Context): NotificationCompat.Builder =
+        NotificationCompat.Builder(ctx, CHANNEL)
 
-    private fun notifySimple(ctx: Context, text: String) {
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        ensureChannel(nm)
-        val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
-        nm.notify(
-            id,
-            builder(ctx)
-                .setSmallIcon(android.R.drawable.ic_input_add)
-                .setContentTitle("I.Tutor")
-                .setContentText(text)
-                .setAutoCancel(true)
-                .build()
-        )
-    }
-
-    @Suppress("DEPRECATION")
     private fun notifyDraft(ctx: Context, p: ParsedPush, studentId: Long, payerName: String) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(nm)
@@ -150,8 +113,7 @@ object BankPushIntake {
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(ctx, id, openIntent, flags))
             .addAction(
-                android.R.drawable.ic_menu_edit,
-                "Открыть",
+                android.R.drawable.ic_menu_edit, "Открыть",
                 PendingIntent.getActivity(ctx, id + 2, openIntent, flags)
             )
 
@@ -163,12 +125,26 @@ object BankPushIntake {
                 putExtra("card", p.cardTail)
             }
             b.addAction(
-                android.R.drawable.ic_menu_save,
-                "Создать оплату",
+                android.R.drawable.ic_menu_save, "Создать оплату",
                 PendingIntent.getBroadcast(ctx, id + 1, createIntent, flags)
             )
         }
 
         nm.notify(id, b.build())
+    }
+
+    fun notifyResult(ctx: Context, ok: Boolean, amount: Double, payerName: String) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        ensureChannel(nm)
+        val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+        nm.notify(
+            id,
+            builder(ctx)
+                .setSmallIcon(android.R.drawable.ic_menu_save)
+                .setContentTitle(if (ok) "✅ Оплата создана" else "❌ Ошибка сохранения")
+                .setContentText("${amount.toInt()} ₽ · $payerName")
+                .setAutoCancel(true)
+                .build()
+        )
     }
 }
