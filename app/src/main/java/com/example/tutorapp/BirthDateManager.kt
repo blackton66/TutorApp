@@ -19,7 +19,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-/** Дата рождения ученика: та же колонка birth_date, что и на ПК. */
+/** Дата рождения: облачная колонка birth_date, общая с ПК. */
 object BirthDateManager {
 
     private val main = Handler(Looper.getMainLooper())
@@ -28,11 +28,9 @@ object BirthDateManager {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Мгновенное значение из кэша для предзаполнения полей. */
     fun cachedIso(ctx: Context, studentId: Long): String =
         prefs(ctx).getString("b$studentId", "") ?: ""
 
-    /** Освежает кэш из облака и колбэком на главном потоке отдаёт актуальное значение. */
     fun warm(ctx: Context, studentId: Long, onLoaded: (String) -> Unit) {
         thread {
             val v = getBirth(studentId)
@@ -41,7 +39,6 @@ object BirthDateManager {
         }
     }
 
-    /** Сохраняет дату существующему ученику сразу в облако. */
     fun saveBirth(ctx: Context, studentId: Long, iso: String, onDone: (Boolean) -> Unit) {
         thread {
             val ok = patchBirth(ctx, studentId, iso)
@@ -50,7 +47,6 @@ object BirthDateManager {
         }
     }
 
-    /** Готовое поле ввода для диалогов. */
     fun input(ctx: Context, initialIso: String = ""): EditText = EditText(ctx).apply {
         hint = "Дата рождения (дд.мм.гггг)"
         inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
@@ -58,25 +54,19 @@ object BirthDateManager {
         setText(toHuman(initialIso))
     }
 
-    /** Для нового ученика: дата применится автоматически после появления облачного id. */
     fun queuePending(ctx: Context, name: String, phone: String, iso: String) {
         if (iso.isBlank()) return
-        val key = PENDING + norm(name) + "|" + phone.filter { it.isDigit() }
-        prefs(ctx).edit().putString(key, iso).apply()
+        prefs(ctx).edit().putString(PENDING + norm(name) + "|" + phone.filter { it.isDigit() }, iso).apply()
     }
 
-    /** Применяет отложенные даты к уже синхронизированным ученикам. */
     fun flushPending(ctx: Context) {
-        val all = prefs(ctx).all
-        val pending = all.filter { it.key.startsWith(PENDING) }
+        val pending = prefs(ctx).all.filter { it.key.startsWith(PENDING) }
         if (pending.isEmpty()) return
         thread {
             val rows = runCatching {
-                val c = URL("${BankNet.URL}/rest/v1/students?select=id,name,last_name,phone,birth_date&limit=500")
+                val c = URL("${BankNet.URL}/rest/v1/students?select=id,name,last_name,phone&limit=500")
                     .openConnection() as HttpURLConnection
-                c.requestMethod = "GET"
-                c.connectTimeout = 8000
-                c.readTimeout = 15000
+                c.requestMethod = "GET"; c.connectTimeout = 8000; c.readTimeout = 15000
                 c.setRequestProperty("apikey", BankNet.KEY)
                 c.setRequestProperty("Authorization", "Bearer ${BankNet.KEY}")
                 JSONArray(c.inputStream.bufferedReader().readText())
@@ -91,9 +81,9 @@ object BirthDateManager {
                     val o = rows.getJSONObject(i)
                     val full = norm(o.optString("name") + " " + o.optString("last_name"))
                     val ph = o.optString("phone").filter { it.isDigit() }
-                    val matchByName = pName.isNotBlank() && (full == pName || full.contains(pName) || pName.contains(full))
-                    val matchByPhone = pPhone.length >= 10 && ph.length >= 10 && ph.takeLast(10) == pPhone.takeLast(10)
-                    if (matchByName || matchByPhone) {
+                    val byName = pName.isNotBlank() && (full == pName || full.contains(pName) || pName.contains(full))
+                    val byPhone = pPhone.length >= 10 && ph.length >= 10 && ph.takeLast(10) == pPhone.takeLast(10)
+                    if (byName || byPhone) {
                         val id = o.optLong("id")
                         if (id > 0 && patchBirth(ctx, id, iso)) {
                             prefs(ctx).edit().remove(key).putString("b$id", iso).apply()
@@ -108,22 +98,19 @@ object BirthDateManager {
     private fun norm(s: String): String =
         s.lowercase().replace('ё', 'е').replace(Regex("[^a-zа-я0-9]+"), " ").trim()
 
-    /** Заголовок пункта меню с возрастом; заодно прогревает кэш и применяет отложенные даты. */
     fun menuTitle(ctx: Context, studentId: Long): String {
         flushPending(ctx)
         thread {
             val v = getBirth(studentId)
             prefs(ctx).edit().putString("b$studentId", v).apply()
         }
-        val iso = cachedIso(ctx, studentId)
-        val a = age(iso)
-        return if (iso.isBlank() || a == null) "🎂 Дата рождения" else "🎂 Дата рождения · $a лет"
+        val a = age(cachedIso(ctx, studentId))
+        return if (a == null) "🎂 Дата рождения" else "🎂 Дата рождения · $a лет"
     }
 
     fun show(ctx: Context, studentId: Long, onSaved: () -> Unit) {
         if (!BankNet.ready()) {
-            Toast.makeText(ctx, "Не задан ключ облака (bank/BankNet.kt)", Toast.LENGTH_LONG).show()
-            return
+            Toast.makeText(ctx, "Не задан ключ облака (bank/BankNet.kt)", Toast.LENGTH_LONG).show(); return
         }
         flushPending(ctx)
         thread {
@@ -145,7 +132,7 @@ object BirthDateManager {
                     .setPositiveButton("Сохранить") { _, _ ->
                         val raw = input.text.toString().trim()
                         val iso = toIso(raw)
-                        if (raw.isNotBlank() && iso == null) {
+                        if (raw.isNotEmpty() && iso == null) {
                             Toast.makeText(ctx, "Дата в формате дд.мм.гггг", Toast.LENGTH_LONG).show()
                             return@setPositiveButton
                         }
@@ -177,9 +164,9 @@ object BirthDateManager {
         val d = p[2].toIntOrNull() ?: return null
         val now = Calendar.getInstance()
         var a = now.get(Calendar.YEAR) - y
-        val monthNow = now.get(Calendar.MONTH) + 1
-        val dayNow = now.get(Calendar.DAY_OF_MONTH)
-        if (monthNow < m || (monthNow == m && dayNow < d)) a--
+        val mn = now.get(Calendar.MONTH) + 1
+        val dn = now.get(Calendar.DAY_OF_MONTH)
+        if (mn < m || (mn == m && dn < d)) a--
         return if (a in 0..120) a else null
     }
 
@@ -201,9 +188,7 @@ object BirthDateManager {
     private fun getBirth(studentId: Long): String = runCatching {
         val c = URL("${BankNet.URL}/rest/v1/students?select=birth_date&id=eq.$studentId&limit=1")
             .openConnection() as HttpURLConnection
-        c.requestMethod = "GET"
-        c.connectTimeout = 8000
-        c.readTimeout = 15000
+        c.requestMethod = "GET"; c.connectTimeout = 8000; c.readTimeout = 15000
         c.setRequestProperty("apikey", BankNet.KEY)
         c.setRequestProperty("Authorization", "Bearer ${BankNet.KEY}")
         val arr = JSONArray(c.inputStream.bufferedReader().readText())
@@ -217,12 +202,9 @@ object BirthDateManager {
             .put("updated_at", stamp)
             .put("updated_by", BankPayPoster.deviceTag(ctx))
             .toString()
-        val c = URL("${BankNet.URL}/rest/v1/students?id=eq.$studentId")
-            .openConnection() as HttpURLConnection
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.connectTimeout = 8000
-        c.readTimeout = 15000
+        val c = URL("${BankNet.URL}/rest/v1/students?id=eq.$studentId").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = 8000; c.readTimeout = 15000
         c.setRequestProperty("apikey", BankNet.KEY)
         c.setRequestProperty("Authorization", "Bearer ${BankNet.KEY}")
         c.setRequestProperty("Content-Type", "application/json")

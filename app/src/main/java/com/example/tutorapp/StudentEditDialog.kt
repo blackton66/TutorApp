@@ -15,8 +15,7 @@ import android.widget.TextView
 
 /**
  * Добавление / редактирование ученика.
- * Две ставки: индивидуальная (обязательно) и групповая (необязательно).
- * Дата рождения хранится в облачной колонке birth_date (как на ПК), без миграции Room.
+ * Дата рождения — облачная колонка birth_date, как на ПК (без миграции Room).
  */
 object StudentEditDialog {
 
@@ -33,8 +32,6 @@ object StudentEditDialog {
 
         val card = UiKit.card(context)
         card.addView(UiKit.screenTitle(context, if (existing == null) "Добавить ученика" else "Изменить ученика"))
-
-        // ОБЩАЯ ИНФОРМАЦИЯ
         card.addView(UiKit.sectionTitle(context, "Общая информация"))
 
         val (nameRow, nameInput, _) = UiKit.fieldRow(
@@ -54,7 +51,6 @@ object StudentEditDialog {
         )
         card.addView(nameRow); card.addView(lastRow); card.addView(parentRow)
 
-        // ДАТА РОЖДЕНИЯ (та же колонка, что на ПК)
         val birthInitialIso = if (existing != null) BirthDateManager.cachedIso(context, existing.id) else ""
         val (birthRow, birthInput, _) = UiKit.fieldRow(
             context, android.R.drawable.ic_menu_my_calendar, "Дата рождения (дд.мм.гггг)",
@@ -67,15 +63,14 @@ object StudentEditDialog {
             textSize = 12f
             setTextColor(UiKit.textHint(context))
             setPadding(dp(4), 0, 0, dp(4))
-            text = "Возраст появится после ввода даты"
         }
         card.addView(birthAge)
 
         fun refreshBirthAge() {
-            val iso = BirthDateManager.toIso(birthInput.text.toString().trim())
-            val a = BirthDateManager.age(iso ?: "")
+            val raw = birthInput.text.toString().trim()
+            val a = BirthDateManager.age(BirthDateManager.toIso(raw) ?: "")
             birthAge.text = when {
-                birthInput.text.toString().trim().isEmpty() -> "Необязательно. Можно указать позже в меню ученика"
+                raw.isEmpty() -> "Необязательно. Можно указать позже в меню ученика"
                 a == null -> "Дата в формате дд.мм.гггг, например 12.05.2010"
                 a >= 18 -> "Возраст: $a лет · совершеннолетний"
                 else -> "Возраст: $a лет"
@@ -98,7 +93,6 @@ object StudentEditDialog {
             }
         }
 
-        // КОНТАКТЫ
         card.addView(UiKit.sectionTitle(context, "Контакты"))
         val (phoneRow, phoneInput, _) = UiKit.fieldRow(
             context, android.R.drawable.ic_menu_call, "Телефон",
@@ -106,13 +100,10 @@ object StudentEditDialog {
         )
         card.addView(phoneRow)
 
-        // ФИНАНСЫ — ДВЕ ЦЕНЫ
         card.addView(UiKit.sectionTitle(context, "Финансы"))
         card.addView(TextView(context).apply {
-            text = "Индивидуальное занятие"
-            textSize = 13f
-            setTextColor(UiKit.textHint(context))
-            setPadding(dp(4), 0, 0, dp(4))
+            text = "Индивидуальное занятие"; textSize = 13f
+            setTextColor(UiKit.textHint(context)); setPadding(dp(4), 0, 0, dp(4))
         })
         val (priceRow, priceInput, _) = UiKit.fieldRow(
             context, android.R.drawable.ic_menu_gallery, "Цена за занятие",
@@ -123,10 +114,8 @@ object StudentEditDialog {
         card.addView(priceRow)
 
         card.addView(TextView(context).apply {
-            text = "Групповое занятие (пусто = как индивидуальное)"
-            textSize = 13f
-            setTextColor(UiKit.textHint(context))
-            setPadding(dp(4), dp(6), 0, dp(4))
+            text = "Групповое занятие (пусто = как индивидуальное)"; textSize = 13f
+            setTextColor(UiKit.textHint(context)); setPadding(dp(4), dp(6), 0, dp(4))
         })
         val (groupPriceRow, groupPriceInput, _) = UiKit.fieldRow(
             context, android.R.drawable.ic_menu_myplaces, "Цена в группе",
@@ -136,7 +125,6 @@ object StudentEditDialog {
         )
         card.addView(groupPriceRow)
 
-        // быстрые пресеты для группы: -20% / -30% / -50% от соло
         val presetRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -170,7 +158,6 @@ object StudentEditDialog {
         }
         card.addView(errorText)
 
-        // КНОПКИ
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -224,11 +211,9 @@ object StudentEditDialog {
                 birthInput.requestFocus(); return@setOnClickListener
             }
 
-            // Дата рождения: существующему — сразу в облако, новому — в очередь до синхронизации
             if (existing != null) {
-                val current = BirthDateManager.cachedIso(context, existing.id)
                 val target = birthIso ?: ""
-                if (target != current) {
+                if (target != BirthDateManager.cachedIso(context, existing.id)) {
                     BirthDateManager.saveBirth(context, existing.id, target) { }
                 }
             } else if (birthIso != null) {
