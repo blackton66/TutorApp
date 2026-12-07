@@ -26,12 +26,29 @@ import java.util.Locale
 /**
  * Ставки, действующие с определённой даты.
  * Нулевая ставка = «не задана» (плейсхолдер), перезаписывается задним числом.
+ * Каждое изменение версионируется и синхронизируется с облаком.
  */
 object PriceManager {
 
     private val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     fun today(): String = fmt.format(Date())
+
+    // ================= ЯДРО =================
+
+    /** Сохраняет ставку с меткой версии и кладёт в очередь синхронизации. */
+    private suspend fun saveRate(db: AppDatabase, rate: PriceHistoryEntity): PriceHistoryEntity {
+        val stamped = rate.copy(updatedAt = SyncQueueManager.nowIso())
+        val id = if (stamped.id > 0) {
+            db.priceHistoryDao().update(stamped)
+            stamped.id
+        } else {
+            db.priceHistoryDao().insert(stamped)
+        }
+        val saved = db.priceHistoryDao().getById(id) ?: stamped.copy(id = id)
+        SyncQueueManager.enqueuePrice(db, saved)
+        return saved
+    }
 
     suspend fun priceFor(db: AppDatabase, student: StudentEntity, date: String): Pair<Double, Double> {
         if (student.id <= 0) return student.pricePerLesson to student.effectiveGroupPrice()
@@ -57,7 +74,8 @@ object PriceManager {
     suspend fun ensureHistory(db: AppDatabase, student: StudentEntity, author: String = "телефон") {
         if (student.id <= 0) return
         if (db.priceHistoryDao().countFor(student.id) > 0) return
-        db.priceHistoryDao().insert(
+        saveRate(
+            db,
             PriceHistoryEntity(
                 studentId = student.id,
                 price = student.pricePerLesson,
@@ -72,8 +90,8 @@ object PriceManager {
 
     /**
      * Карточка → история.
-     * Нулевая (незаданная) ставка перезаписывается задним числом,
-     * реальная историческая ставка — только с сегодня.
+     * Нулевые (незаданные) ставки перезаписываются задним числом,
+     * реальные исторические — только с сегодня.
      */
     suspend fun syncRatesFromCard(db: AppDatabase, student: StudentEntity, author: String = "телефон"): Boolean {
         if (student.id <= 0) return false
@@ -83,13 +101,12 @@ object PriceManager {
         val newGroup = student.groupPricePerLesson
         var changed = false
 
-        // Нулевые строки-плейсхолдеры («ставка не задана») перезаписываем задним числом,
-        // независимо от их даты.
         if (newPrice > 0) {
             db.priceHistoryDao().getByStudent(student.id)
                 .filter { it.price == 0.0 }
                 .forEach { z ->
-                    db.priceHistoryDao().update(
+                    saveRate(
+                        db,
                         z.copy(
                             price = newPrice, groupPrice = newGroup, updatedBy = author,
                             comment = z.comment.ifBlank { "Ставка задана" }
@@ -103,11 +120,12 @@ object PriceManager {
         when {
             eff != null && eff.price == newPrice && eff.groupPrice == newGroup -> { /* без изменений */ }
             eff != null && eff.validFrom == todayStr -> {
-                db.priceHistoryDao().update(eff.copy(price = newPrice, groupPrice = newGroup, updatedBy = author))
+                saveRate(db, eff.copy(price = newPrice, groupPrice = newGroup, updatedBy = author))
                 changed = true
             }
             else -> {
-                db.priceHistoryDao().insert(
+                saveRate(
+                    db,
                     PriceHistoryEntity(
                         studentId = student.id, price = newPrice, groupPrice = newGroup,
                         validFrom = todayStr, comment = "Изменение в карточке",
@@ -151,13 +169,15 @@ object PriceManager {
         return changed
     }
 
+    /** Новая ставка с указанной даты. */
     suspend fun addRate(
         db: AppDatabase, student: StudentEntity,
         price: Double, groupPrice: Double, validFrom: String, comment: String,
         author: String = "телефон"
     ) {
         ensureHistory(db, student, author)
-        db.priceHistoryDao().insert(
+        saveRate(
+            db,
             PriceHistoryEntity(
                 studentId = student.id, price = price, groupPrice = groupPrice,
                 validFrom = validFrom, comment = comment, createdAt = today(),
@@ -167,18 +187,20 @@ object PriceManager {
         if (validFrom <= today()) {
             val eff = db.priceHistoryDao().getForDate(student.id, today())
             if (eff != null) {
-                db.studentDao().updateStudent(
-                    student.copy(
-                        pricePerLesson = eff.price,
-                        groupPricePerLesson = eff.groupPrice,
-                        updatedAt = SyncQueueManager.nowIso()
-                    )
+                val updated = student.copy(
+                    pricePerLesson = eff.price,
+                    groupPricePerLesson = eff.groupPrice,
+                    updatedAt = SyncQueueManager.nowIso()
                 )
+                db.studentDao().updateStudent(updated)
+                SyncQueueManager.enqueueStudent(db, updated)
             }
         }
         recalcFutureLessons(db, student.id)
+        backfillZeroPrices(db, student.id)
     }
 
+    /** Пересчёт стоимости будущих занятий. */
     suspend fun recalcFutureLessons(db: AppDatabase, studentId: Long) {
         val student = db.studentDao().getStudentById(studentId) ?: return
         val todayStr = today()
@@ -187,18 +209,25 @@ object PriceManager {
             .forEach { l ->
                 val p = if (l.isGroup) groupPrice(db, student, l.date) else soloPrice(db, student, l.date)
                 if (l.priceAtDate != p) {
-                    db.lessonDao().updateLesson(l.copy(priceAtDate = p, updatedAt = SyncQueueManager.nowIso()))
+                    val saved = l.copy(priceAtDate = p, updatedAt = SyncQueueManager.nowIso())
+                    db.lessonDao().updateLesson(saved)
+                    SyncQueueManager.enqueueLesson(db, saved)
                 }
             }
     }
 
+    /** Фиксация цены при проведении. */
     suspend fun freezeLessonPrice(db: AppDatabase, lesson: LessonEntity) {
         if (lesson.priceAtDate > 0) return
         val p = lessonPrice(db, lesson)
-        if (p > 0) db.lessonDao().updateLesson(lesson.copy(priceAtDate = p, updatedAt = SyncQueueManager.nowIso()))
+        if (p > 0) {
+            val saved = lesson.copy(priceAtDate = p, updatedAt = SyncQueueManager.nowIso())
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
+        }
     }
 
-    // ==================== UI ====================
+    // ================= UI: ИЗМЕНЕНИЕ СТАВКИ =================
 
     fun showChangeDialog(context: Context, db: AppDatabase, student: StudentEntity, onDone: () -> Unit) {
         CoroutineScope(Dispatchers.IO).launch {
@@ -372,6 +401,8 @@ object PriceManager {
         )
     }
 
+    // ================= UI: ИСТОРИЯ СТАВОК =================
+
     fun showHistory(context: Context, db: AppDatabase, student: StudentEntity, onDone: () -> Unit) {
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -425,7 +456,12 @@ object PriceManager {
                                 .setMessage("Ставка ${UiKit.money(h.price)} с ${UiKit.humanDate(h.validFrom)}")
                                 .setPositiveButton("Удалить") { _, _ ->
                                     CoroutineScope(Dispatchers.IO).launch {
-                                        db.priceHistoryDao().deleteById(h.id)
+                                        val stamp = SyncQueueManager.nowIso()
+                                        db.priceHistoryDao().markDeleted(h.id, stamp)
+                                        db.priceHistoryDao().getById(h.id)?.let {
+                                            SyncQueueManager.enqueuePrice(db, it)
+                                        }
+                                        backfillZeroPrices(db, student.id)
                                         withContext(Dispatchers.Main) {
                                             dialog.dismiss()
                                             showHistory(context, db, student, onDone)

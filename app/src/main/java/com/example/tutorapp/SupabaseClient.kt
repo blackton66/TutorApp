@@ -16,8 +16,8 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Клиент Supabase: отправка, приём, конфликты, каскадное удаление, бэкапы.
- * Приоритет: локальная pending-операция всегда важнее облачной версии.
+ * Клиент Supabase: отправка, приём, конфликты, каскад, бэкапы.
+ * Приоритет: локальная pending-операция важнее облачной версии.
  */
 object SupabaseClient {
 
@@ -122,7 +122,7 @@ object SupabaseClient {
         else java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -days) }.time
         val cutoffStr = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(cutoff)
         var removed = 0
-        listOf("lessons", "payments", "students").forEach { table ->
+        listOf("lessons", "payments", "price_history", "students").forEach { table ->
             try {
                 val req = rest("$table?is_deleted=eq.true&updated_at=lt.$cutoffStr")
                     .addHeader("Prefer", "return=representation")
@@ -201,6 +201,7 @@ object SupabaseClient {
             pullStudents(db, since); anyOk = true
             pullLessons(db, since)
             pullPayments(db, since)
+            pullPriceHistory(db, since)
         } catch (e: Exception) { Log.e(TAG, "pull: ${e.message}") }
         anyOk
     }
@@ -239,7 +240,7 @@ object SupabaseClient {
     }
 
     private fun diffFields(local: JSONObject, remote: JSONObject): List<String> {
-        val skip = setOf("updated_at", "created_at")
+        val skip = setOf("updated_at", "created_at", "updated_by")
         val keys = mutableSetOf<String>()
         local.keys().forEach { keys.add(it) }
         remote.keys().forEach { keys.add(it) }
@@ -260,11 +261,10 @@ object SupabaseClient {
             val pending = db.syncQueueDao().findPending("students", id)
 
             if (remoteDeleted) {
-                // облако удалило: убираем локально, если нет своей pending-операции
                 if (pending == null && local != null) db.studentDao().deleteById(id)
                 continue
             }
-            if (pending != null) continue                       // приоритет приложения
+            if (pending != null) continue
             if (local != null && local.updatedAt > remoteUpdated) continue
             if (local != null && local.updatedAt.isNotBlank()) {
                 val localJson = SyncQueueManager.studentToJson(local)
@@ -395,5 +395,44 @@ object SupabaseClient {
             )
         }
         Log.d(TAG, "payments принято: ${arr.length()}")
+    }
+
+    /** История ставок: LWW по updated_at, без журнала конфликтов (строки почти не редактируются параллельно). */
+    private suspend fun pullPriceHistory(db: AppDatabase, since: String) {
+        val arr = fetch("price_history", since) ?: return
+        var applied = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val id = o.optLong("id")
+            if (id <= 0) continue
+            val remoteUpdated = o.optString("updated_at")
+            val remoteDeleted = o.optBoolean("is_deleted", false)
+            val local = db.priceHistoryDao().getById(id)
+            val pending = db.syncQueueDao().findPending("price_history", id)
+
+            if (remoteDeleted) {
+                if (pending == null && local != null) db.priceHistoryDao().deleteById(id)
+                continue
+            }
+            if (pending != null) continue
+            if (local != null && local.updatedAt > remoteUpdated) continue
+
+            db.priceHistoryDao().insert(
+                PriceHistoryEntity(
+                    id = id,
+                    studentId = o.optLong("student_id"),
+                    price = o.optDouble("price", 0.0),
+                    groupPrice = o.optDouble("group_price", 0.0),
+                    validFrom = o.optString("valid_from"),
+                    comment = o.optString("comment"),
+                    createdAt = o.optString("created_at"),
+                    updatedBy = o.optString("updated_by"),
+                    updatedAt = remoteUpdated,
+                    isDeleted = false
+                )
+            )
+            applied++
+        }
+        Log.d(TAG, "price_history принято: $applied")
     }
 }

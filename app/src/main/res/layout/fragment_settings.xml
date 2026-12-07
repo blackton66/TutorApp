@@ -33,7 +33,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎨 Оформление" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Тема приложения" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyAppearance" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <RadioGroup android:id="@+id/rgThemeMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
@@ -53,7 +53,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📚 Занятия" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Автопроведение и правило отмены" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyLessons" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -93,7 +93,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎫 Абонементы" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Срок действия и пакеты" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodySubscription" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -126,7 +126,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💰 Ставки" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="История цен по датам" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyPrices" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -149,7 +149,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📖 Журнал занятий" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Темы, ДЗ, оценки" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyJournal" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -181,7 +181,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🗓 Онлайн-запись" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Свободные слоты и заявки" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyBooking" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -219,7 +219,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="↩️ Интерфейс" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Отмена действий и ожидание" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyInterface" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -249,7 +249,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📊 Отчёты" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Состав карточки, чеки и выгрузка CSV" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyReports" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
 
@@ -325,7 +325,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔔 Уведомления" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Пуши на телефоне" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyNotifications" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -344,7 +344,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="☁️ Синхронизация" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Облако, очередь, конфликты" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodySync" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -381,7 +381,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="✈️ Telegram" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Отчёты, сводки, оплата" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyTelegram" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -425,7 +425,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🅼 MAX" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Российский мессенджер" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyMax" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -465,7 +465,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔒 Безопасность" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PIN и биометрия" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodySecurity" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -492,7 +492,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📌 Виджет" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="На рабочем столе" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyWidget" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -515,7 +515,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💾 Бэкап и импорт" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Автокопии, JSON, CSV" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
@@ -560,7 +560,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🧹 Обслуживание" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Проверка, очистка, восстановление" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyMaintenance" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <Button android:id="@+id/btnScanDb" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔍 Проверить базу" android:backgroundTint="#607D8B" android:textColor="#FFFFFF" android:layout_marginBottom="8dp" />
@@ -579,7 +579,7 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ℹ️ О приложении" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/text_primary" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Версия и описание" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="2dp" />
                     </LinearLayout>
-                    <TextView android:id="@+id/tvArrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
+                    <TextView android:tag="arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼" android:textSize="14sp" android:textColor="@color/text_secondary" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/bodyAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="18dp" android:visibility="gone">
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="I.Tutor · версия 3.0.0" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_marginBottom="4dp" />

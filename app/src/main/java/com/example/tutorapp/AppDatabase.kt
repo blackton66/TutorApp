@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BackupLogEntity::class,
         BookingRequestEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -234,10 +234,13 @@ abstract class AppDatabase : RoomDatabase() {
                 `validFrom` TEXT NOT NULL,
                 `comment` TEXT NOT NULL DEFAULT '',
                 `createdAt` TEXT NOT NULL DEFAULT '',
-                `updatedBy` TEXT NOT NULL DEFAULT ''
+                `updatedBy` TEXT NOT NULL DEFAULT '',
+                `updatedAt` TEXT NOT NULL DEFAULT '',
+                `isDeleted` INTEGER NOT NULL DEFAULT 0
             )""")
             db.execSQL("CREATE INDEX IF NOT EXISTS index_price_history_studentId ON price_history(studentId)")
             db.execSQL("CREATE INDEX IF NOT EXISTS index_price_history_validFrom ON price_history(validFrom)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_price_history_updatedAt ON price_history(updatedAt)")
 
             db.execSQL("""CREATE TABLE IF NOT EXISTS `sync_conflicts` (
                 `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -284,14 +287,28 @@ abstract class AppDatabase : RoomDatabase() {
             db.execSQL("CREATE INDEX IF NOT EXISTS index_booking_requests_date ON booking_requests(date)")
         }
 
-        /** Заполняем историю ставок для существующих учеников. */
+        /** Доводка price_history до версии 16. */
+        private fun upgradePriceHistory(db: SupportSQLiteDatabase) {
+            if (!exists(db, "price_history")) return
+            val cols = columns(db, "price_history")
+            if (!cols.contains("updatedBy"))
+                db.execSQL("ALTER TABLE price_history ADD COLUMN updatedBy TEXT NOT NULL DEFAULT ''")
+            if (!cols.contains("updatedAt"))
+                db.execSQL("ALTER TABLE price_history ADD COLUMN updatedAt TEXT NOT NULL DEFAULT ''")
+            if (!cols.contains("isDeleted"))
+                db.execSQL("ALTER TABLE price_history ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE price_history SET updatedAt = createdAt WHERE updatedAt = '' AND createdAt != ''")
+            db.execSQL("UPDATE price_history SET updatedAt = datetime('now') WHERE updatedAt = ''")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_price_history_updatedAt ON price_history(updatedAt)")
+        }
+
         private fun seedPriceHistory(db: SupportSQLiteDatabase) {
             if (!exists(db, "students")) return
             db.execSQL("""
-                INSERT INTO price_history (studentId, price, groupPrice, validFrom, comment, createdAt)
+                INSERT INTO price_history (studentId, price, groupPrice, validFrom, comment, createdAt, updatedAt)
                 SELECT s.id, s.pricePerLesson, s.groupPricePerLesson,
                        CASE WHEN s.createdAt != '' THEN s.createdAt ELSE date('now') END,
-                       'Начальная ставка', date('now')
+                       'Начальная ставка', date('now'), datetime('now')
                 FROM students s
                 WHERE s.id NOT IN (SELECT studentId FROM price_history)
             """)
@@ -303,29 +320,27 @@ abstract class AppDatabase : RoomDatabase() {
             upgradePayments(db)
             createStage5Tables(db)
             createNewTables(db)
+            upgradePriceHistory(db)
             seedPriceHistory(db)
         }
 
-        private fun migration(from: Int) = object : Migration(from, 15) {
+        private fun migration(from: Int) = object : Migration(from, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 try {
                     upgrade(db)
-                    Log.d(TAG, "миграция $from → 15 успешна")
+                    Log.d(TAG, "миграция $from → 16 успешна")
                 } catch (e: Exception) {
-                    Log.e(TAG, "миграция $from → 15 провалилась: ${e.message}")
+                    Log.e(TAG, "миграция $from → 16 провалилась: ${e.message}")
                     migrationError = e.message
                     throw e
                 }
             }
         }
 
-        /** 14 → 15: колонка автора ставок. */
-        private val migration14to15 = object : Migration(14, 15) {
+        /** 15 → 16: версионирование истории ставок. */
+        private val migration15to16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                val cols = columns(db, "price_history")
-                if (!cols.contains("updatedBy")) {
-                    db.execSQL("ALTER TABLE price_history ADD COLUMN updatedBy TEXT NOT NULL DEFAULT ''")
-                }
+                upgradePriceHistory(db)
             }
         }
 
@@ -341,8 +356,8 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(
                         migration(1), migration(2), migration(3), migration(4), migration(5),
                         migration(6), migration(7), migration(8), migration(9), migration(10),
-                        migration(11), migration(12), migration(13), migration(14),
-                        migration14to15
+                        migration(11), migration(12), migration(13), migration(14), migration(15),
+                        migration15to16
                     )
                     .build()
             } catch (e: Exception) {

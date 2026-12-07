@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Офлайн-очередь операций с ретраями, каскадом и мгновенным пушем.
+ * Синхронизируются: students, lessons, payments, price_history.
  */
 object SyncQueueManager {
 
@@ -111,6 +112,19 @@ object SyncQueueManager {
         put("updated_at", p.updatedAt.ifBlank { nowIso() })
     }
 
+    fun priceToJson(p: PriceHistoryEntity) = JSONObject().apply {
+        put("id", p.id)
+        put("student_id", p.studentId)
+        put("price", p.price)
+        put("group_price", p.groupPrice)
+        put("valid_from", p.validFrom)
+        put("comment", p.comment)
+        put("created_at", p.createdAt)
+        put("updated_by", p.updatedBy.ifBlank { DeviceIdentity.tag(appContext) })
+        put("is_deleted", p.isDeleted)
+        put("updated_at", p.updatedAt.ifBlank { nowIso() })
+    }
+
     // ================= ПОСТАНОВКА =================
 
     suspend fun enqueueStudent(db: AppDatabase, student: StudentEntity) {
@@ -156,6 +170,21 @@ object SyncQueueManager {
             )
         )
         ReceiptManager.maybeSend(appContext, db, payment)
+        pushNow()
+    }
+
+    suspend fun enqueuePrice(db: AppDatabase, rate: PriceHistoryEntity) {
+        if (rate.id <= 0) return
+        db.syncQueueDao().removePendingFor("price_history", rate.id)
+        db.syncQueueDao().insert(
+            SyncQueueEntity(
+                tableName = "price_history",
+                operation = if (rate.isDeleted) "delete" else "upsert",
+                entityId = rate.id,
+                payload = priceToJson(rate).toString(),
+                createdAt = System.currentTimeMillis()
+            )
+        )
         pushNow()
     }
 
@@ -238,6 +267,7 @@ object SyncQueueManager {
         db.studentDao().getAllStudentsOnce().forEach { enqueueStudent(db, it); n++ }
         db.lessonDao().getAllOnce().forEach { enqueueLesson(db, it); n++ }
         db.paymentDao().getAllOnce().forEach { enqueuePayment(db, it); n++ }
+        db.priceHistoryDao().getAll().forEach { enqueuePrice(db, it); n++ }
         return n
     }
 
@@ -267,7 +297,6 @@ object SyncQueueManager {
             if (result.isSuccess && result.getOrDefault(false)) {
                 db.syncQueueDao().updateStatus(item.id, "done", item.attempts + 1, "", 0)
                 sent++
-                // локальная версия ушла в облако → конфликт закрыт в пользу приложения
                 db.syncConflictDao().findExisting(item.tableName, item.entityId)?.let { c ->
                     db.syncConflictDao().resolve(c.id, "local")
                 }
@@ -297,7 +326,9 @@ object SyncQueueManager {
 
     private suspend fun sendOne(context: Context, item: SyncQueueEntity): Boolean {
         val payload = JSONObject(item.payload)
-        payload.put("updated_by", DeviceIdentity.tag(context))
+        if (payload.optString("updated_by").isBlank()) {
+            payload.put("updated_by", DeviceIdentity.tag(context))
+        }
         return when (item.operation) {
             "delete" -> SupabaseClient.markDeleted(item.tableName, item.entityId, nowIso())
             "cascade" -> SupabaseClient.cascadeDeleteStudent(context, item.entityId)

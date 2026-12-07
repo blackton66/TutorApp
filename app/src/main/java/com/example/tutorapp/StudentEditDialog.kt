@@ -16,6 +16,7 @@ import android.widget.TextView
 /**
  * Добавление / редактирование ученика.
  * Две ставки: индивидуальная (обязательно) и групповая (необязательно).
+ * Дата рождения хранится в облачной колонке birth_date (как на ПК), без миграции Room.
  */
 object StudentEditDialog {
 
@@ -35,6 +36,7 @@ object StudentEditDialog {
 
         // ОБЩАЯ ИНФОРМАЦИЯ
         card.addView(UiKit.sectionTitle(context, "Общая информация"))
+
         val (nameRow, nameInput, _) = UiKit.fieldRow(
             context, android.R.drawable.ic_menu_myplaces, "Имя",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS,
@@ -52,6 +54,50 @@ object StudentEditDialog {
         )
         card.addView(nameRow); card.addView(lastRow); card.addView(parentRow)
 
+        // ДАТА РОЖДЕНИЯ (та же колонка, что на ПК)
+        val birthInitialIso = if (existing != null) BirthDateManager.cachedIso(context, existing.id) else ""
+        val (birthRow, birthInput, _) = UiKit.fieldRow(
+            context, android.R.drawable.ic_menu_my_calendar, "Дата рождения (дд.мм.гггг)",
+            InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE,
+            initial = BirthDateManager.toHuman(birthInitialIso)
+        )
+        card.addView(birthRow)
+
+        val birthAge = TextView(context).apply {
+            textSize = 12f
+            setTextColor(UiKit.textHint(context))
+            setPadding(dp(4), 0, 0, dp(4))
+            text = "Возраст появится после ввода даты"
+        }
+        card.addView(birthAge)
+
+        fun refreshBirthAge() {
+            val iso = BirthDateManager.toIso(birthInput.text.toString().trim())
+            val a = BirthDateManager.age(iso ?: "")
+            birthAge.text = when {
+                birthInput.text.toString().trim().isEmpty() -> "Необязательно. Можно указать позже в меню ученика"
+                a == null -> "Дата в формате дд.мм.гггг, например 12.05.2010"
+                a >= 18 -> "Возраст: $a лет · совершеннолетний"
+                else -> "Возраст: $a лет"
+            }
+        }
+        birthInput.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { refreshBirthAge() }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        refreshBirthAge()
+
+        if (existing != null) {
+            val shown = BirthDateManager.toHuman(birthInitialIso)
+            BirthDateManager.warm(context, existing.id) { fresh ->
+                if (birthInput.text.toString() == shown) {
+                    birthInput.setText(BirthDateManager.toHuman(fresh))
+                    refreshBirthAge()
+                }
+            }
+        }
+
         // КОНТАКТЫ
         card.addView(UiKit.sectionTitle(context, "Контакты"))
         val (phoneRow, phoneInput, _) = UiKit.fieldRow(
@@ -62,7 +108,6 @@ object StudentEditDialog {
 
         // ФИНАНСЫ — ДВЕ ЦЕНЫ
         card.addView(UiKit.sectionTitle(context, "Финансы"))
-
         card.addView(TextView(context).apply {
             text = "Индивидуальное занятие"
             textSize = 13f
@@ -91,7 +136,7 @@ object StudentEditDialog {
         )
         card.addView(groupPriceRow)
 
-        // быстрые пресеты для группы: -20% / -30% от соло
+        // быстрые пресеты для группы: -20% / -30% / -50% от соло
         val presetRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -163,6 +208,8 @@ object StudentEditDialog {
             val name = nameInput.text.toString().trim()
             val price = priceInput.text.toString().replace(',', '.').toDoubleOrNull()
             val groupPrice = groupPriceInput.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+            val birthRaw = birthInput.text.toString().trim()
+            val birthIso = BirthDateManager.toIso(birthRaw)
 
             if (name.isEmpty()) {
                 errorText.text = "Укажите имя ученика"; errorText.visibility = View.VISIBLE
@@ -172,6 +219,23 @@ object StudentEditDialog {
                 errorText.text = "Укажите корректную цену"; errorText.visibility = View.VISIBLE
                 priceInput.requestFocus(); return@setOnClickListener
             }
+            if (birthRaw.isNotEmpty() && birthIso == null) {
+                errorText.text = "Дата рождения в формате дд.мм.гггг"; errorText.visibility = View.VISIBLE
+                birthInput.requestFocus(); return@setOnClickListener
+            }
+
+            // Дата рождения: существующему — сразу в облако, новому — в очередь до синхронизации
+            if (existing != null) {
+                val current = BirthDateManager.cachedIso(context, existing.id)
+                val target = birthIso ?: ""
+                if (target != current) {
+                    BirthDateManager.saveBirth(context, existing.id, target) { }
+                }
+            } else if (birthIso != null) {
+                val fullName = (name + " " + lastInput.text.toString().trim()).trim()
+                BirthDateManager.queuePending(context, fullName, phoneInput.text.toString().trim(), birthIso)
+            }
+            BirthDateManager.flushPending(context)
 
             val result = (existing ?: StudentEntity(name = name, pricePerLesson = price)).copy(
                 name = name,

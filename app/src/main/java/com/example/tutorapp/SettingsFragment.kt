@@ -120,7 +120,7 @@ class SettingsFragment : Fragment() {
         sections.forEachIndexed { i, (header, body) ->
             val open = i == index && body.visibility != View.VISIBLE
             body.visibility = if (open) View.VISIBLE else View.GONE
-            header.findViewById<TextView?>(R.id.tvArrow)?.text = if (open) "▲" else "▼"
+            header.findViewWithTag<TextView>("arrow")?.text = if (open) "▲" else "▼"
         }
     }
 

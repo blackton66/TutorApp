@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 /** История ставок: цена действует с определённой даты. */
 @Entity(
     tableName = "price_history",
-    indices = [Index("studentId"), Index("validFrom")]
+    indices = [Index("studentId"), Index("validFrom"), Index("updatedAt")]
 )
 data class PriceHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -18,6 +18,9 @@ data class PriceHistoryEntity(
     val validFrom: String,
     val comment: String = "",
     val createdAt: String = "",
-    /** кто изменил: телефон / ПК / веб / авто-починка */
-    val updatedBy: String = ""
+    /** кто изменил: телефон / ПК / авто-починка */
+    val updatedBy: String = "",
+    /** метка версии для синхронизации */
+    val updatedAt: String = "",
+    val isDeleted: Boolean = false
 )

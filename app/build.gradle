@@ -5,16 +5,22 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.serialization' version '2.2.10'
 }
 
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace 'com.example.tutorapp'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.example.tutorapp"
+        applicationId "ru.vasilev.itutor"
         minSdk 24
-        targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        targetSdk 35
+        versionCode 30
+        versionName "3.0.0"
     }
 
     buildTypes {
@@ -31,6 +37,31 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            minifyEnabled false
+        }
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false        // первый релиз — БЕЗ сжатия, см. 2.4
+            shrinkResources false
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
 }
 

@@ -872,6 +872,12 @@ class StudentsFragment : Fragment() {
         items.add(StudentMenuPopup.Item("Написать SMS", android.R.drawable.ic_dialog_email, hasPhone) { smsStudent(student) })
         items.add(StudentMenuPopup.Item("Редактировать", android.R.drawable.ic_menu_edit) { openStudentEditor(student) })
         items.add(StudentMenuPopup.Item("Пополнить баланс", android.R.drawable.ic_input_add) { openTopUp(student) })
+        items.add(StudentMenuPopup.Item(title = BirthDateManager.menuTitle(ctx, student.id), iconRes = android.R.drawable.ic_menu_my_calendar) {
+            BirthDateManager.show(ctx, student.id) { loadStudents() }
+        })
+        items.add(StudentMenuPopup.Item(title = "💳 Оплата из пуша", iconRes = android.R.drawable.ic_input_add) {
+            com.example.tutorapp.bank.BankPushActivity.start(ctx)
+        })
         items.add(StudentMenuPopup.Item("История и возвраты", android.R.drawable.ic_menu_recent_history) { showPaymentHistory(student) })
 
         if (AppSettings.journalEnabled(ctx)) {
