@@ -20,8 +20,13 @@ import org.json.JSONObject
 
 /**
  * Экран разрешения конфликтов синхронизации.
+ * Служебные колонки (updated_by, birth_date, updated_at, created_at) не считаются
+ * расхождением: локальная сущность их не хранит, поэтому они всегда «пусты» на телефоне
+ * и всегда заполнены в облаке — это не конфликт данных.
  */
 object ConflictResolver {
+
+    private val SERVICE_KEYS = setOf("updated_by", "birth_date", "updated_at", "created_at")
 
     private val LABELS = mapOf(
         "name" to "Имя", "last_name" to "Фамилия", "phone" to "Телефон",
@@ -66,6 +71,19 @@ object ConflictResolver {
         }
     }
 
+    /** Авто-закрытие ложных конфликтов: расхождения только в служебных колонках. */
+    suspend fun autoResolveServiceOnly(db: AppDatabase): Int {
+        val list = db.syncConflictDao().getUnresolved()
+        var n = 0
+        list.forEach { c ->
+            if (countDiffs(c) == 0) {
+                applyResolution(db, c, "remote")
+                n++
+            }
+        }
+        return n
+    }
+
     fun showList(context: Context, db: AppDatabase, onResolved: () -> Unit) {
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -76,6 +94,7 @@ object ConflictResolver {
         card.addView(UiKit.screenTitle(context, "Конфликты данных"))
 
         CoroutineScope(Dispatchers.IO).launch {
+            autoResolveServiceOnly(db)
             val list = db.syncConflictDao().getUnresolved()
             withContext(Dispatchers.Main) {
                 if (list.isEmpty()) {
@@ -181,11 +200,13 @@ object ConflictResolver {
             setTextColor(UiKit.textHint(context))
             setPadding(0, 0, 0, dp(12))
         })
+
         val remoteAuthor = remote.optString("updated_by", "")
         card.addView(UiKit.infoRow(context, "Автор локальной версии", DeviceIdentity.tag(context)))
         if (remoteAuthor.isNotBlank()) {
             card.addView(UiKit.infoRow(context, "Автор облачной версии", remoteAuthor))
         }
+
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -220,14 +241,13 @@ object ConflictResolver {
         val skip = setOf("id", "updated_at", "created_at", "student_id", "series_id",
             "repeat_rule", "is_auto_generated", "refund_of_id", "booking_token",
             "parent_telegram_chat_id", "student_telegram_chat_id",
-            "parent_max_chat_id", "student_max_chat_id", "private_note")
-
+            "parent_max_chat_id", "student_max_chat_id", "private_note",
+            "updated_by", "birth_date")
         keys.filter { !skip.contains(it) }.sortedBy { LABELS[it] ?: it }.forEach { key ->
             val lv = local.opt(key)?.toString()
             val rv = remote.opt(key)?.toString()
             val differs = lv != rv
             if (!differs && (lv.isNullOrBlank() || lv == "null" || lv == "0" || lv == "false")) return@forEach
-
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -320,7 +340,6 @@ object ConflictResolver {
     private suspend fun applyResolution(db: AppDatabase, c: SyncConflictEntity, resolution: String) {
         val json = if (resolution == "local") JSONObject(c.localJson) else JSONObject(c.remoteJson)
         val stamp = SyncQueueManager.nowIso()
-
         when (c.tableName) {
             "students" -> {
                 val s = studentFromJson(json, stamp)
@@ -407,13 +426,14 @@ object ConflictResolver {
         updatedAt = stamp
     )
 
+    /** Число содержательных различий: служебные колонки не учитываются. */
     private fun countDiffs(c: SyncConflictEntity): Int {
         val l = JSONObject(c.localJson); val r = JSONObject(c.remoteJson)
         val keys = mutableSetOf<String>()
         l.keys().forEach { keys.add(it) }
         r.keys().forEach { keys.add(it) }
         return keys.count { k ->
-            k != "updated_at" && k != "created_at" &&
+            !SERVICE_KEYS.contains(k) &&
                     l.opt(k)?.toString() != r.opt(k)?.toString()
         }
     }

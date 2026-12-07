@@ -78,6 +78,7 @@ class StudentsFragment : Fragment() {
             BalanceCalculator.unfreezeExpired(db)
             BalanceCalculator.recalculateAll(db)
             PriceManager.repairFromCards(db)
+            ConflictResolver.autoResolveServiceOnly(db)
             loadStudents()
         }
         fabAdd.setOnClickListener { openStudentEditor(null) }
@@ -91,6 +92,7 @@ class StudentsFragment : Fragment() {
         if (::db.isInitialized) lifecycleScope.launch {
             BalanceCalculator.unfreezeExpired(db)
             BalanceCalculator.recalculateAll(db)
+            ConflictResolver.autoResolveServiceOnly(db)
             loadStudents()
         }
     }
