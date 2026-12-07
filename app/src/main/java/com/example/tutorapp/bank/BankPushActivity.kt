@@ -1,6 +1,7 @@
 package com.example.tutorapp.bank
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.view.Window
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -29,7 +31,7 @@ class BankPushActivity : Activity() {
 
     private data class S(val id: Long, val name: String, val parent: String, val phone: String, val archived: Boolean)
 
-    private lateinit var pushInput: TextView
+    private lateinit var pushInput: EditText
     private lateinit var amountInput: TextView
     private lateinit var dateInput: TextView
     private lateinit var lessonsInput: TextView
@@ -61,15 +63,18 @@ class BankPushActivity : Activity() {
 
         // ---------- ПУШ ----------
         card.addView(UiKit.sectionTitle(this, "Текст поступления"))
-        pushInput = TextView(this).apply {
+        pushInput = EditText(this).apply {
             hint = "Текст пуша или SMS о поступлении"
             textSize = 14f
             minLines = 2
             gravity = Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             background = UiKit.roundedInt(UiKit.fieldBg(this@BankPushActivity), 12, this@BankPushActivity)
-            setPadding(UiKit.dp(this@BankPushActivity, 12), UiKit.dp(this@BankPushActivity, 10),
-                UiKit.dp(this@BankPushActivity, 12), UiKit.dp(this@BankPushActivity, 10))
+            setPadding(
+                UiKit.dp(this@BankPushActivity, 12), UiKit.dp(this@BankPushActivity, 10),
+                UiKit.dp(this@BankPushActivity, 12), UiKit.dp(this@BankPushActivity, 10)
+            )
+            setTextColor(UiKit.textMain(this@BankPushActivity))
         }
         card.addView(pushInput)
         pushInput.addTextChangedListener(object : android.text.TextWatcher {
@@ -112,7 +117,8 @@ class BankPushActivity : Activity() {
 
         val (dateRow, dateField, _) = UiKit.fieldRow(
             this, android.R.drawable.ic_menu_today, "Дата (дд.мм.гггг)",
-            InputType.TYPE_CLASS_DATETIME, initial = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
+            InputType.TYPE_CLASS_DATETIME,
+            initial = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
         )
         dateInput = dateField
         card.addView(dateRow)
@@ -194,6 +200,14 @@ class BankPushActivity : Activity() {
         }
         card.addView(listenerBtn)
 
+        card.addView(UiKit.secondaryButton(this, "❓ Не открывается доступ — инструкция") {
+            showAccessHelp()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = UiKit.dp(this@BankPushActivity, 10) }
+        })
+
         card.addView(switchRow("Строго только банки из списка", BankPushSettings.strictPackages(this)) {
             BankPushSettings.setStrictPackages(this, it)
         })
@@ -214,19 +228,16 @@ class BankPushActivity : Activity() {
         card.addView(listEditor(
             "Пакеты банков (через запятую)",
             BankPushSettings.packages(this).joinToString(", "),
-            BankPushSettings.DEFAULT_PACKAGES
         ) { BankPushSettings.setPackages(this, it) })
 
         card.addView(listEditor(
             "Ключевые слова поступления",
             BankPushSettings.keywords(this).joinToString(", "),
-            BankPushSettings.DEFAULT_KEYWORDS
         ) { BankPushSettings.setKeywords(this, it) })
 
         card.addView(listEditor(
             "Игнорировать, если есть слова",
             BankPushSettings.ignoreWords(this).joinToString(", "),
-            BankPushSettings.DEFAULT_IGNORE
         ) { BankPushSettings.setIgnoreWords(this, it) })
 
         card.addView(UiKit.secondaryButton(this, "Сбросить списки к стандартным") {
@@ -255,6 +266,27 @@ class BankPushActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::listenerBtn.isInitialized) refreshListenerState()
+    }
+
+    // ================= ИНСТРУКЦИЯ ПО ДОСТУПУ =================
+
+    private fun showAccessHelp() {
+        AlertDialog.Builder(this)
+            .setTitle("Как разрешить доступ к уведомлениям")
+            .setMessage(
+                "Android ограничивает доступ для приложений, установленных не из Play Store.\n\n" +
+                        "1. Нажмите «Открыть карточку приложения» ниже.\n" +
+                        "2. В карточке нажмите ⋮ (три точки) сверху → «Разрешить ограниченные настройки» " +
+                        "(может попросить PIN или отпечаток). Если пункта нет — ограничение уже снято.\n" +
+                        "3. Вернитесь в I.Tutor → «Оплата из пуша» → «Разрешить доступ к уведомлениям».\n" +
+                        "4. Включите тумблер I.Tutor в списке слушателей.\n\n" +
+                        "На Xiaomi/HyperOS путь тот же: Настройки → Приложения → Все приложения → I.Tutor → ⋮."
+            )
+            .setPositiveButton("Открыть карточку приложения") { _, _ ->
+                BankPushPermissions.openAppDetails(this)
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     // ================= ВИДЖЕТЫ =================
@@ -312,7 +344,6 @@ class BankPushActivity : Activity() {
     private fun listEditor(
         label: String,
         initial: String,
-        defaults: List<String>,
         onSave: (Set<String>) -> Unit
     ): LinearLayout {
         val ctx = this
@@ -327,13 +358,14 @@ class BankPushActivity : Activity() {
             textSize = 12f
             setTextColor(UiKit.textHint(ctx))
         })
-        val input = TextView(ctx).apply {
+        val input = EditText(ctx).apply {
             setText(initial)
             textSize = 12f
             minLines = 2
             gravity = Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             background = UiKit.roundedInt(UiKit.fieldBg(ctx), 12, ctx)
+            setTextColor(UiKit.textMain(ctx))
             setPadding(UiKit.dp(ctx, 10), UiKit.dp(ctx, 8), UiKit.dp(ctx, 10), UiKit.dp(ctx, 8))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
