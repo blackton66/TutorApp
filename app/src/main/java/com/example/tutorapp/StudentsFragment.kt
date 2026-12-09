@@ -79,6 +79,7 @@ class StudentsFragment : Fragment() {
             BalanceCalculator.recalculateAll(db)
             PriceManager.repairFromCards(db)
             ConflictResolver.autoResolveServiceOnly(db)
+            reconcileDeletions()
             loadStudents()
         }
         fabAdd.setOnClickListener { openStudentEditor(null) }
@@ -93,8 +94,36 @@ class StudentsFragment : Fragment() {
             BalanceCalculator.unfreezeExpired(db)
             BalanceCalculator.recalculateAll(db)
             ConflictResolver.autoResolveServiceOnly(db)
+            reconcileDeletions()
             loadStudents()
         }
+    }
+
+    /** ПК удаляет ученика мягко (is_deleted). Телефон такие строки не забирает — сверяем сами. */
+    private suspend fun reconcileDeletions() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val c = java.net.URL(
+                "${com.example.tutorapp.bank.BankNet.URL}/rest/v1/students?select=id,is_deleted,updated_at&limit=1000"
+            ).openConnection() as java.net.HttpURLConnection
+            c.requestMethod = "GET"
+            c.connectTimeout = 6000
+            c.readTimeout = 10000
+            c.setRequestProperty("apikey", com.example.tutorapp.bank.BankNet.KEY)
+            c.setRequestProperty("Authorization", "Bearer ${com.example.tutorapp.bank.BankNet.KEY}")
+            val arr = org.json.JSONArray(c.inputStream.bufferedReader().readText())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (!o.optBoolean("is_deleted")) continue
+                val id = o.optLong("id")
+                val local = db.studentDao().getStudentById(id) ?: continue
+                if (local.isDeleted) continue
+                val cloudAt = o.optString("updated_at")
+                // локальная версия свежее облачной — это конфликт, а не удаление
+                if (cloudAt.isNotBlank() && local.updatedAt.isNotBlank() && local.updatedAt > cloudAt) continue
+                db.studentDao().updateStudent(local.copy(isDeleted = true, updatedAt = cloudAt.ifBlank { nowIso() }))
+            }
+        }
+        Unit
     }
 
     private fun nowIso(): String = SyncQueueManager.nowIso()
@@ -187,9 +216,13 @@ class StudentsFragment : Fragment() {
                     loadStudents(); triggerSync()
                     UndoHelper.snackbar(requireActivity(), "Платёж добавлен") {
                         lifecycleScope.launch {
-                            db.paymentDao().deleteById(pid)
+                            db.paymentDao().getById(pid)?.let {
+                                val marked = it.copy(isDeleted = true, updatedAt = nowIso())
+                                db.paymentDao().update(marked)
+                                SyncQueueManager.enqueuePayment(db, marked)
+                            }
                             BalanceCalculator.recalculateAll(db)
-                            loadStudents()
+                            loadStudents(); triggerSync()
                         }
                     }
                 }
@@ -229,9 +262,13 @@ class StudentsFragment : Fragment() {
                     loadStudents(); triggerSync()
                     UndoHelper.snackbar(requireActivity(), "Возврат записан") {
                         lifecycleScope.launch {
-                            db.paymentDao().deleteById(rid)
+                            db.paymentDao().getById(rid)?.let {
+                                val marked = it.copy(isDeleted = true, updatedAt = nowIso())
+                                db.paymentDao().update(marked)
+                                SyncQueueManager.enqueuePayment(db, marked)
+                            }
                             BalanceCalculator.recalculateAll(db)
-                            loadStudents()
+                            loadStudents(); triggerSync()
                         }
                     }
                 }
@@ -259,9 +296,13 @@ class StudentsFragment : Fragment() {
                 loadStudents(); triggerSync()
                 UndoHelper.snackbar(requireActivity(), "Корректировка применена") {
                     lifecycleScope.launch {
-                        db.paymentDao().deleteById(aid)
+                        db.paymentDao().getById(aid)?.let {
+                            val marked = it.copy(isDeleted = true, updatedAt = nowIso())
+                            db.paymentDao().update(marked)
+                            SyncQueueManager.enqueuePayment(db, marked)
+                        }
                         BalanceCalculator.recalculateAll(db)
-                        loadStudents()
+                        loadStudents(); triggerSync()
                     }
                 }
             }

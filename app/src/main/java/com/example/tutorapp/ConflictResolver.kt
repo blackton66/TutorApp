@@ -20,9 +20,8 @@ import org.json.JSONObject
 
 /**
  * Экран разрешения конфликтов синхронизации.
- * Служебные колонки (updated_by, birth_date, updated_at, created_at) не считаются
- * расхождением: локальная сущность их не хранит, поэтому они всегда «пусты» на телефоне
- * и всегда заполнены в облаке — это не конфликт данных.
+ * Служебные колонки (updated_by, birth_date, updated_at, created_at) расхождением
+ * не считаются: локальная сущность их не хранит, поэтому они всегда «пусты» на телефоне.
  */
 object ConflictResolver {
 
@@ -238,11 +237,13 @@ object ConflictResolver {
         val keys = mutableSetOf<String>()
         local.keys().forEach { keys.add(it) }
         remote.keys().forEach { keys.add(it) }
-        val skip = setOf("id", "updated_at", "created_at", "student_id", "series_id",
-            "repeat_rule", "is_auto_generated", "refund_of_id", "booking_token",
+        val skip = setOf(
+            "id", "student_id", "series_id", "repeat_rule", "is_auto_generated",
+            "refund_of_id", "booking_token",
             "parent_telegram_chat_id", "student_telegram_chat_id",
             "parent_max_chat_id", "student_max_chat_id", "private_note",
-            "updated_by", "birth_date")
+            "updated_by", "birth_date", "updated_at", "created_at"
+        )
         keys.filter { !skip.contains(it) }.sortedBy { LABELS[it] ?: it }.forEach { key ->
             val lv = local.opt(key)?.toString()
             val rv = remote.opt(key)?.toString()
@@ -348,12 +349,15 @@ object ConflictResolver {
             }
             "lessons" -> {
                 val l = lessonFromJson(json, stamp)
-                db.lessonDao().updateLesson(l)
+                // записи может не быть локально (создана на ПК) — тогда вставляем, а не обновляем
+                if (db.lessonDao().getById(l.id) == null) db.lessonDao().insertLesson(l)
+                else db.lessonDao().updateLesson(l)
                 if (resolution == "local") SyncQueueManager.enqueueLesson(db, l)
             }
             "payments" -> {
                 val p = paymentFromJson(json, stamp)
-                db.paymentDao().update(p)
+                if (db.paymentDao().getById(p.id) == null) db.paymentDao().insert(p)
+                else db.paymentDao().update(p)
                 if (resolution == "local") SyncQueueManager.enqueuePayment(db, p)
             }
         }
@@ -428,13 +432,13 @@ object ConflictResolver {
 
     /** Число содержательных различий: служебные колонки не учитываются. */
     private fun countDiffs(c: SyncConflictEntity): Int {
-        val l = JSONObject(c.localJson); val r = JSONObject(c.remoteJson)
+        val l = JSONObject(c.localJson)
+        val r = JSONObject(c.remoteJson)
         val keys = mutableSetOf<String>()
         l.keys().forEach { keys.add(it) }
         r.keys().forEach { keys.add(it) }
         return keys.count { k ->
-            !SERVICE_KEYS.contains(k) &&
-                    l.opt(k)?.toString() != r.opt(k)?.toString()
+            !SERVICE_KEYS.contains(k) && l.opt(k)?.toString() != r.opt(k)?.toString()
         }
     }
 
