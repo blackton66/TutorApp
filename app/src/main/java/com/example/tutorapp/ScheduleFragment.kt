@@ -50,9 +50,9 @@ data class LessonViewItem(
     val id: Long, val time: String, val title: String, val subtitle: String,
     val status: Int, val isGroup: Boolean, val duration: Int,
     val studentIds: List<Long>, val priceTotal: Double,
-    /** участники с личной ценой и статусом оплаты — для построчного показа */
+    /** участники с личной ценой, оплатой и пропуском — для построчного показа */
     val participants: List<LessonParticipant> = emptyList(),
-    /** причина пропуска (из note), пусто = причины нет */
+    /** сводка причин пропуска, пусто = причин нет */
     val cancelReason: String = ""
 )
 
@@ -287,7 +287,7 @@ class ScheduleFragment : Fragment() {
                 if (conflict) conflicts++
                 val names = l.getStudentIdList().mapNotNull { studentsMap[it]?.fullName() }
                 val title = when {
-                    l.isPersonalEvent() -> "🔒 ${l.note.ifBlank { "Личное" }}"
+                    l.isPersonalEvent() -> "🔒 ${MissReasons.strip(l.note).ifBlank { "Личное" }}"
                     !l.isGroup -> names.firstOrNull() ?: "—"
                     !l.groupName.isNullOrBlank() -> l.groupName!!
                     else -> "Группа (${names.size})"
@@ -355,13 +355,26 @@ class ScheduleFragment : Fragment() {
                 name = s?.fullName() ?: "Ученик удалён",
                 price = PriceManager.lessonPriceForStudent(db, l, sid),
                 paid = paid.containsKey(LessonPayments.key(l.id, sid)),
-                frozen = s?.isFrozen(today()) == true
+                frozen = s?.isFrozen(today()) == true,
+                billable = MissReasons.isBillableFor(l, sid),
+                missLabel = MissReasons.labelFor(l.note, sid)
             )
+        }
+        // сводка причин: в группе — с именами, у соло — просто причина
+        val missList = MissReasons.misses(l.note)
+        val reasonText = when {
+            missList.isNotEmpty() && many -> missList.joinToString("; ") { m ->
+                val n = studentsMap[m.studentId]?.fullName() ?: "ученик"
+                "$n — ${m.title}" + if (m.excused) " (не списано)" else " (списано)"
+            }
+            missList.isNotEmpty() -> missList.first().title +
+                    if (missList.first().excused) " (не списано)" else " (списано)"
+            else -> MissReasons.reasonOf(l.note)
         }
         return LessonViewItem(
             l.id, l.time, if (frozen) "$base ❄️" else base,
             sub, l.status, many, l.durationMinutes, ids, lessonPrice(l), participants,
-            MissReasons.reasonOf(l.note)
+            reasonText
         )
     }
 
@@ -512,10 +525,12 @@ class ScheduleFragment : Fragment() {
 
             recyclerLessons.adapter = LessonsAdapterNew(items, moving,
                 onClick = { showLessonMenu(it) }, onLongClick = { startMove(it) },
-                onPayStudent = { item, p -> toggleStudentPayment(item, p) })
+                onPayStudent = { item, p -> toggleStudentPayment(item, p) },
+                onMissStudent = { item, p -> missForParticipant(item, p) })
             recyclerCalendarLessons.adapter = LessonsAdapterNew(items, moving,
                 onClick = { showLessonMenu(it) }, onLongClick = { startMove(it) },
-                onPayStudent = { item, p -> toggleStudentPayment(item, p) })
+                onPayStudent = { item, p -> toggleStudentPayment(item, p) },
+                onMissStudent = { item, p -> missForParticipant(item, p) })
 
             val p = date.split("-")
             val cal = Calendar.getInstance().apply { set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt()) }
@@ -534,7 +549,7 @@ class ScheduleFragment : Fragment() {
         lifecycleScope.launch {
             val lesson = db.lessonDao().getById(item.id) ?: return@launch
             val student = db.studentDao().getStudentById(p.studentId) ?: return@launch
-            if (lesson.status == 2 || lesson.isPersonalEvent()) {
+            if (lesson.status == 2 || lesson.isPersonalEvent() || !p.billable) {
                 Toast.makeText(context, "Это занятие не тарифицируется", Toast.LENGTH_SHORT).show()
                 return@launch
             }
@@ -569,12 +584,13 @@ class ScheduleFragment : Fragment() {
 
         if (item.status != 4 && item.studentIds.isNotEmpty()) {
             actions.add(StudentMenuPopup.Item("Состав занятия (ученики)", android.R.drawable.ic_menu_myplaces) { editGroupMembers(item) })
-            actions.add(StudentMenuPopup.Item("Отметить пропуск (причина)", android.R.drawable.ic_menu_help) { markMissed(item) })
+            actions.add(StudentMenuPopup.Item(
+                if (many) "Пропуск ученика (причина)" else "Отметить пропуск (причина)",
+                android.R.drawable.ic_menu_help) { markMissedFlow(item) })
         }
-        if (many) {
-            actions.add(StudentMenuPopup.Item("Оплатить всем участникам", android.R.drawable.ic_input_add) { payGroup(item) })
-        } else if (item.status != 4) {
-            actions.add(StudentMenuPopup.Item("Пополнить баланс", android.R.drawable.ic_input_add) { paySingle(item) })
+        // оплата — только построчно по ученику; массовая оплата группе удалена
+        if (!many && item.status != 4) {
+            actions.add(StudentMenuPopup.Item("Пополнить баланс (абонемент)", android.R.drawable.ic_input_add) { paySingle(item) })
             val sid = item.studentIds.firstOrNull()
             if (sid != null && AppSettings.waitlistEnabled(requireContext())) {
                 actions.add(StudentMenuPopup.Item("Лист ожидания ученика", android.R.drawable.ic_menu_recent_history) {
@@ -595,7 +611,8 @@ class ScheduleFragment : Fragment() {
             append(item.title).append(" · ").append(item.time)
             if (item.subtitle.isNotBlank()) append("\n").append(item.subtitle)
             if (item.priceTotal > 0) append("\nСтоимость: ${UiKit.money(item.priceTotal)}")
-            if (item.cancelReason.isNotBlank()) append("\nПричина: ${item.cancelReason}")
+            if (item.cancelReason.isNotBlank()) append("\nПропуски: ${item.cancelReason}")
+            if (many) append("\nОплата и пропуск — по строке ученика")
         }
         StudentMenuPopup.show(requireContext(), recyclerLessons, title, actions)
     }
@@ -620,12 +637,12 @@ class ScheduleFragment : Fragment() {
     private fun doConduct(l: LessonEntity) {
         lifecycleScope.launch {
             val prev = l.status
-            // фиксируем стоимость на дату занятия (партия A)
+            // фиксируем стоимость на дату занятия
             val price = if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l)
-            // занятие состоялось — причина пропуска больше не актуальна
+            // личные пропуски участников сохраняем, старую общую строку убираем
             val saved = l.copy(
                 status = 1, priceAtDate = price,
-                note = MissReasons.strip(l.note), updatedAt = nowIso()
+                note = MissReasons.stripLegacy(l.note), updatedAt = nowIso()
             )
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
@@ -656,10 +673,10 @@ class ScheduleFragment : Fragment() {
         }
     }
 
-    // ==================== ПРОПУСК ЗАНЯТИЯ ====================
+    // ==================== ПРОПУСК КОНКРЕТНОГО УЧЕНИКА ====================
 
-    /** Диалог «почему пропущено»: уважительная — без списания, иначе списываем. */
-    private fun markMissed(item: LessonViewItem) {
+    /** Соло — сразу диалог; группа — сначала выбираем, кто именно пропустил. */
+    private fun markMissedFlow(item: LessonViewItem) {
         lifecycleScope.launch {
             val l = findLesson(item.id) ?: return@launch
             if (l.isPersonalEvent()) {
@@ -671,57 +688,128 @@ class ScheduleFragment : Fragment() {
                 Toast.makeText(context, "В занятии нет учеников", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val names = ids.mapNotNull { studentsMap[it]?.fullName() }.joinToString(", ")
-            // списание считаем по ЛИЧНЫМ долям участников, а не по итогу занятия
-            val charge = ids.sumOf { PriceManager.lessonPriceForStudent(db, l, it) }
-            MissReasons.show(
-                context = requireContext(),
-                subtitle = "${UiKit.humanDate(l.date)} · ${l.time}\n$names",
-                chargeAmount = charge,
-                currentTitle = MissReasons.reasonOf(l.note)
-            ) { reason, comment, invert -> applyMissed(l, reason, comment, invert) }
+            if (ids.size == 1) {
+                db.studentDao().getStudentById(ids.first())?.let { showMissDialog(l, it) }
+            } else {
+                pickMissedStudent(l, ids)
+            }
         }
     }
 
-    private fun applyMissed(
-        l: LessonEntity, reason: MissReasons.Reason, comment: String, invert: Boolean
+    private fun pickMissedStudent(l: LessonEntity, ids: List<Long>) {
+        val ctx = requireContext()
+        val labels = ids.map { sid ->
+            val name = studentsMap[sid]?.fullName() ?: "Ученик удалён"
+            val m = MissReasons.missOf(l.note, sid)
+            when {
+                m == null -> name
+                m.excused -> "$name — ${m.title} (не списано)"
+                else -> "$name — ${m.title} (списано)"
+            }
+        }.toTypedArray()
+        AlertDialog.Builder(ctx)
+            .setTitle("Кто пропустил занятие?")
+            .setItems(labels) { _, w ->
+                lifecycleScope.launch {
+                    db.studentDao().getStudentById(ids[w])?.let { showMissDialog(l, it) }
+                }
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    /** Долгий тап по строке ученика — сразу его причина. */
+    private fun missForParticipant(item: LessonViewItem, p: LessonParticipant) {
+        lifecycleScope.launch {
+            val l = findLesson(item.id) ?: return@launch
+            if (l.isPersonalEvent()) return@launch
+            db.studentDao().getStudentById(p.studentId)?.let { showMissDialog(l, it) }
+        }
+    }
+
+    private suspend fun showMissDialog(l: LessonEntity, s: StudentEntity) {
+        val current = MissReasons.missOf(l.note, s.id)
+        MissReasons.show(
+            context = requireContext(),
+            subtitle = "${s.fullName()}\n${UiKit.humanDate(l.date)} · ${l.time}",
+            chargeAmount = PriceManager.lessonPriceForStudent(db, l, s.id),
+            currentTitle = current?.title ?: "",
+            allowClear = current != null,
+            onClear = { clearMissFor(l, s) }
+        ) { reason, comment, invert -> applyMissFor(l, s, reason, comment, invert) }
+    }
+
+    private fun applyMissFor(
+        lesson: LessonEntity, student: StudentEntity,
+        reason: MissReasons.Reason, comment: String, invert: Boolean
     ) {
         lifecycleScope.launch {
-            val billable = reason.excused xor invert
-            val status = if (billable) 3 else 2
-            val prevStatus = l.status
-            val price = if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l)
-            val saved = l.copy(
-                status = status,
-                note = MissReasons.write(l.note, reason, comment),
-                priceAtDate = if (billable) price else l.priceAtDate,
+            val before = lesson.copy()
+            val excused = reason.excused xor invert
+            val solo = lesson.getStudentIdList().size <= 1
+            // соло: статус занятия отражает пропуск;
+            // группа: занятие состоялось для остальных — статус не меняем (кроме плана)
+            val newStatus = when {
+                solo -> if (excused) 2 else 3
+                lesson.status == 0 -> 1
+                else -> lesson.status
+            }
+            val price = if (lesson.priceAtDate > 0) lesson.priceAtDate
+            else PriceManager.lessonPrice(db, lesson)
+            val saved = lesson.copy(
+                status = newStatus,
+                note = MissReasons.writeFor(lesson.note, student.id, reason, comment, excused),
+                priceAtDate = if (!excused && price > 0) price else lesson.priceAtDate,
                 updatedAt = nowIso()
             )
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
-            l.getStudentIdList().forEach { sid ->
-                db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
-            }
-            NotificationHelper.clearNotified(requireContext(), l.id)
+            BalanceCalculator.recalculate(db, student)
+            NotificationHelper.clearNotified(requireContext(), lesson.id)
             TodayWidgetProvider.refreshAll(requireContext())
             reload()
+            val own = PriceManager.lessonPriceForStudent(db, saved, student.id)
             Toast.makeText(context,
-                if (billable) "Пропуск: ${reason.title}\nСписано ${UiKit.money(price)}"
-                else "Пропуск: ${reason.title}\nДеньги не списаны",
+                if (excused) "${student.fullName()}: пропуск\nДеньги не списаны"
+                else "${student.fullName()}: пропуск\nСписано ${UiKit.money(own)}",
                 Toast.LENGTH_LONG).show()
             UndoHelper.snackbar(requireActivity(), "Пропуск отмечен") {
                 lifecycleScope.launch {
-                    val back = l.copy(status = prevStatus, updatedAt = nowIso())
+                    val back = before.copy(updatedAt = nowIso())
                     db.lessonDao().updateLesson(back)
                     SyncQueueManager.enqueueLesson(db, back)
-                    l.getStudentIdList().forEach { sid ->
-                        db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
-                    }
+                    BalanceCalculator.recalculate(db, student)
                     TodayWidgetProvider.refreshAll(requireContext())
                     reload()
                 }
             }
-            if (!billable) WaitlistNotifier.checkFreedSlot(requireContext(), db, l, l.date)
+        }
+    }
+
+    private fun clearMissFor(lesson: LessonEntity, student: StudentEntity) {
+        lifecycleScope.launch {
+            val before = lesson.copy()
+            val solo = lesson.getStudentIdList().size <= 1
+            val saved = lesson.copy(
+                status = if (solo) 0 else lesson.status,
+                note = MissReasons.clearFor(lesson.note, student.id),
+                updatedAt = nowIso()
+            )
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
+            BalanceCalculator.recalculate(db, student)
+            TodayWidgetProvider.refreshAll(requireContext())
+            reload()
+            Toast.makeText(context, "${student.fullName()}: пропуск снят", Toast.LENGTH_SHORT).show()
+            UndoHelper.snackbar(requireActivity(), "Пропуск снят") {
+                lifecycleScope.launch {
+                    val back = before.copy(updatedAt = nowIso())
+                    db.lessonDao().updateLesson(back)
+                    SyncQueueManager.enqueueLesson(db, back)
+                    BalanceCalculator.recalculate(db, student)
+                    TodayWidgetProvider.refreshAll(requireContext())
+                    reload()
+                }
+            }
         }
     }
 
@@ -747,8 +835,8 @@ class ScheduleFragment : Fragment() {
                 options.add(StudentMenuPopup.Item("Отменить со списанием",
                     android.R.drawable.ic_menu_delete, danger = true) { applyCancel(l, 3) })
             }
-            options.add(StudentMenuPopup.Item("Указать причину пропуска",
-                android.R.drawable.ic_menu_help) { markMissed(item) })
+            options.add(StudentMenuPopup.Item("Пропуск ученика (причина)",
+                android.R.drawable.ic_menu_help) { markMissedFlow(item) })
             val info = if (late)
                 "До занятия ${fmtHours(hoursLeft)} — меньше окна (${fmtWindow(freeHours)})."
             else "До занятия ${fmtHours(hoursLeft)} — бесплатная отмена доступна."
@@ -802,8 +890,12 @@ class ScheduleFragment : Fragment() {
         lifecycleScope.launch {
             val l = findLesson(item.id) ?: return@launch
             val prev = l.status
-            // возврат в план / проведение снимает причину пропуска
-            val note = if (status == 0 || status == 1) MissReasons.strip(l.note) else l.note
+            // возврат в план снимает все причины; проведение — только старую общую
+            val note = when (status) {
+                0 -> MissReasons.strip(l.note)
+                1 -> MissReasons.stripLegacy(l.note)
+                else -> l.note
+            }
             val saved = l.copy(status = status, note = note, updatedAt = nowIso())
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
@@ -1099,79 +1191,7 @@ class ScheduleFragment : Fragment() {
         }
     }
 
-    // ==================== ОПЛАТЫ ====================
-
-    private fun payGroup(item: LessonViewItem) {
-        lifecycleScope.launch {
-            val lesson = findLesson(item.id) ?: return@launch
-            val participants = lesson.getStudentIdList().mapNotNull { db.studentDao().getStudentById(it) }
-            if (participants.isEmpty()) return@launch
-            val ctx = requireContext()
-            // ставка НА ДАТУ занятия (партия A)
-            val rates = participants.associateWith { PriceManager.groupPrice(db, it, lesson.date) }
-            val total = rates.values.sum()
-            val input = android.widget.EditText(ctx).apply {
-                hint = "Количество занятий"
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                setText("1")
-                setTextColor(UiKit.textMain(ctx))
-                setHintTextColor(UiKit.textHint(ctx))
-            }
-            val pad = UiKit.dp(ctx, 24)
-            val box = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(pad, pad / 2, pad, 0)
-                addView(TextView(ctx).apply {
-                    text = buildString {
-                        appendLine("Ставки на ${UiKit.humanDate(lesson.date)}:")
-                        participants.forEach {
-                            appendLine("• ${it.fullName()} — ${UiKit.money(rates[it] ?: 0.0)}")
-                        }
-                        append("\nИтого за 1 занятие: ${UiKit.money(total)}")
-                    }
-                    setTextColor(UiKit.textMain(ctx))
-                    setPadding(0, 0, 0, UiKit.dp(ctx, 10))
-                })
-                addView(input)
-            }
-            AlertDialog.Builder(ctx).setTitle("Оплатить группе (${participants.size})").setView(box)
-                .setPositiveButton("Оплатить") { _, _ ->
-                    val count = input.text.toString().toIntOrNull() ?: 0
-                    if (count <= 0) return@setPositiveButton
-                    lifecycleScope.launch {
-                        val now = nowIso()
-                        val created = mutableListOf<Long>()
-                        var sum = 0.0
-                        participants.forEach { s ->
-                            val amount = (rates[s] ?: 0.0) * count
-                            sum += amount
-                            created.add(
-                                db.paymentDao().insert(
-                                    PaymentEntity(
-                                        studentId = s.id, amount = amount, lessonsCount = count,
-                                        type = TopUpDialog.TYPE_CASH, date = lesson.date,
-                                        comment = "Группа ${lesson.time}", updatedAt = now
-                                    )
-                                )
-                            )
-                            BalanceCalculator.recalculate(db, s)
-                        }
-                        created.forEach { pid ->
-                            db.paymentDao().getById(pid)?.let { SyncQueueManager.enqueuePayment(db, it) }
-                        }
-                        TodayWidgetProvider.refreshAll(ctx)
-                        Toast.makeText(ctx, "Оплачено\nВсего: ${UiKit.money(sum)}", Toast.LENGTH_LONG).show()
-                        reload()
-                        UndoHelper.snackbar(requireActivity(), "Оплата записана") {
-                            lifecycleScope.launch {
-                                created.forEach { db.paymentDao().deleteById(it) }
-                                BalanceCalculator.recalculateAll(db); reload()
-                            }
-                        }
-                    }
-                }.setNegativeButton("Отмена", null).show()
-        }
-    }
+    // ==================== ОПЛАТА АБОНЕМЕНТА (СОЛО) ====================
 
     private fun paySingle(item: LessonViewItem) {
         lifecycleScope.launch {
@@ -1361,7 +1381,8 @@ class LessonsAdapterNew(
     private val movingId: Long?,
     private val onClick: (LessonViewItem) -> Unit,
     private val onLongClick: (LessonViewItem) -> Unit,
-    private val onPayStudent: (LessonViewItem, LessonParticipant) -> Unit = { _, _ -> }
+    private val onPayStudent: (LessonViewItem, LessonParticipant) -> Unit = { _, _ -> },
+    private val onMissStudent: (LessonViewItem, LessonParticipant) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<LessonsAdapterNew.VH>() {
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -1396,29 +1417,29 @@ class LessonsAdapterNew(
                 if (isNotEmpty()) append(" · ")
                 append("Итого: ${UiKit.money(i.priceTotal)}")
             }
-            if (i.cancelReason.isNotBlank()) {
+            // у соло причина видна в строке ученика — не дублируем
+            if (many && i.cancelReason.isNotBlank()) {
                 if (isNotEmpty()) append("\n")
-                append("Причина: ${i.cancelReason}")
+                append("Пропуски: ${i.cancelReason}")
             }
         }
         if (sub.isNotBlank()) {
             h.group.visibility = View.VISIBLE
             h.group.text = sub
             h.group.setTextColor(
-                when {
-                    i.cancelReason.isNotBlank() -> UiKit.textHint(ctx)
-                    many -> androidx.core.content.ContextCompat.getColor(ctx, R.color.group_accent)
-                    else -> UiKit.textHint(ctx)
-                }
+                if (many) androidx.core.content.ContextCompat.getColor(ctx, R.color.group_accent)
+                else UiKit.textHint(ctx)
             )
         } else h.group.visibility = View.GONE
 
-        // каждый ученик группы — отдельной строкой со своей кнопкой оплаты
+        // строка с кнопкой оплаты есть у КАЖДОГО ученика, включая одиночное занятие
         LessonStudentRows.bind(
             container = h.students,
             participants = i.participants,
             showPay = i.status != 2 && i.status != 4,
-            alwaysShow = false,
+            alwaysShow = true,
+            showNames = many,
+            onMiss = { p -> onMissStudent(i, p) },
             onPay = { p -> onPayStudent(i, p) }
         )
 
