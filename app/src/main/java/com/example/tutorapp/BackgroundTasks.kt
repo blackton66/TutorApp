@@ -15,12 +15,9 @@ object BackgroundTasks {
         val wm = WorkManager.getInstance(context)
         NotificationHelper.ensureChannel(context)
 
-        // 1. Автопроведение — каждые 15 мин
-        if (AppSettings.autoConductEnabled(context)) {
-            val req = PeriodicWorkRequestBuilder<AutoConductWorker>(15, TimeUnit.MINUTES)
-                .setInitialDelay(1, TimeUnit.MINUTES).build()
-            wm.enqueueUniquePeriodicWork("auto_conduct", ExistingPeriodicWorkPolicy.UPDATE, req)
-        } else wm.cancelUniqueWork("auto_conduct")
+        // 1. АВТОПРОВЕДЕНИЕ УДАЛЕНО: занятия проводятся по окончании в расписании.
+        //    Отменяем ранее запланированный воркер, если он остался с прошлых версий.
+        wm.cancelUniqueWork("auto_conduct")
 
         // 2. Абонементы — раз в сутки
         if (AppSettings.expiryEnabled(context)) {
@@ -80,8 +77,10 @@ object BackgroundTasks {
         } else wm.cancelUniqueWork("cloud_sync")
     }
 
+    /** Автопроведение удалено — заглушка для совместимости со старыми вызовами. */
+    @Suppress("UNUSED_PARAMETER")
     fun runAutoConductNow(context: Context) {
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<AutoConductWorker>().build())
+        // no-op: занятия проводятся по окончании в ScheduleFragment.conductFinished()
     }
 
     fun runPollNow(context: Context) {

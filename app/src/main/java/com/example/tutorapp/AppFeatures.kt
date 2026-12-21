@@ -20,6 +20,9 @@ import androidx.cardview.widget.CardView
  * Тумблер управляет РЕАЛЬНЫМ флагом функции (он уже проверяется по всему
  * приложению) и скрывает соответствующий раздел настроек.
  * Данные при выключении не удаляются.
+ *
+ * Автопроведение больше не функция: занятия проводятся по окончании
+ * в расписании, поэтому его блок здесь прячется навсегда.
  */
 object AppFeatures {
 
@@ -62,8 +65,6 @@ object AppFeatures {
             R.id.headerPrices, AppSettings::priceHistoryEnabled, AppSettings::setPriceHistoryEnabled),
         Feature("waitlist", "⏳ Лист ожидания", "Очередь на освободившиеся слоты",
             0, AppSettings::waitlistEnabled, AppSettings::setWaitlistEnabled),
-        Feature("autoconduct", "⚡ Автопроведение", "Проводить занятия или спрашивать пушем",
-            0, AppSettings::autoConductEnabled, AppSettings::setAutoConduct),
         Feature("notifications", "🔔 Уведомления", "Напоминания о занятиях",
             R.id.headerNotifications, ::notificationsEnabled, ::setNotificationsEnabled),
         Feature("reports", "📊 Отчёты, CSV и чеки", "Состав отчёта, выгрузка, чек самозанятого",
@@ -204,5 +205,29 @@ object AppFeatures {
             val card = inner.parent as? View ?: return@forEach
             card.visibility = if (f.get(ctx)) View.VISIBLE else View.GONE
         }
+        hideAutoConductBlock(root)
+    }
+
+    /**
+     * Автопроведение удалено как функция — прячем его блок в «Занятиях».
+     * Разметка не меняется, скрываем по id и соседям.
+     */
+    private fun hideAutoConductBlock(root: View) {
+        val sw = root.findViewById<View>(R.id.switchAutoConduct) ?: return
+        (sw.parent as? View)?.visibility = View.GONE
+        root.findViewById<View>(R.id.rgConductMode)?.visibility = View.GONE
+
+        val sp = root.findViewById<View>(R.id.spinnerAutoDelay)
+        if (sp != null) {
+            // подпись «Когда обрабатывать занятие:» — сосед сверху
+            val parent = sp.parent as? LinearLayout
+            val idx = parent?.indexOfChild(sp) ?: -1
+            if (parent != null && idx > 0) parent.getChildAt(idx - 1).visibility = View.GONE
+            sp.visibility = View.GONE
+        }
+        val swNotify = root.findViewById<View>(R.id.switchNotifyOnConduct)
+        (swNotify?.parent as? View)?.visibility = View.GONE
+        root.findViewById<View>(R.id.btnRunAutoConduct)?.visibility = View.GONE
+        root.findViewById<View>(R.id.tvAutoConductStatus)?.visibility = View.GONE
     }
 }
