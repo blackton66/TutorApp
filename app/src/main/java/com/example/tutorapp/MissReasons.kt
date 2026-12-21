@@ -18,7 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Причины пропуска занятия — ТЕПЕРЬ НА КОНКРЕТНОГО УЧЕНИКА.
+ * Причины пропуска занятия — НА КОНКРЕТНОГО УЧЕНИКА.
  *
  * Уважительная   → с этого ученика деньги НЕ списываем
  * Неуважительная → списываем его личную ставку
@@ -274,8 +274,10 @@ object MissReasons {
             cbOverride.isEnabled = true
             cbOverride.text = if (r.excused) "Исключение: всё равно списать"
             else "Исключение: не списывать"
-            val billable = r.excused xor cbOverride.isChecked
-            hint.text = if (billable) "Спишется ${UiKit.money(chargeAmount)}" else "Деньги НЕ списываются"
+            // ИСПРАВЛЕНО: уважительная = НЕ списываем; галочка переворачивает решение
+            val billable = (!r.excused) xor cbOverride.isChecked
+            hint.text = if (billable) "Спишется ${UiKit.money(chargeAmount)}"
+            else "Деньги НЕ списываются"
             hint.setTextColor(Color.parseColor(if (billable) UiKit.RED else UiKit.GREEN))
         }
         rg.setOnCheckedChangeListener { _, _ -> refresh() }

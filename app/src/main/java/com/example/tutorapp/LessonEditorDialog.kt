@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -15,6 +16,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.NumberPicker
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.DialogFragment
@@ -385,22 +387,191 @@ class LessonEditorDialog : DialogFragment() {
             selectedDate.get(Calendar.DAY_OF_MONTH)).show()
     }
 
+    // ==================== ВЫБОР УЧЕНИКОВ: поиск + стиль приложения ====================
+
     private fun pickStudents() {
         if (studentsList.isEmpty()) {
             Toast.makeText(context, "Сначала добавьте учеников", Toast.LENGTH_SHORT).show(); return
         }
-        val ids = studentsList.map { it.id }
-        val labels = studentsList.map {
-            "${it.fullName()} · остаток ${it.remainingLessons()} · ${UiKit.money(it.pricePerLesson)}"
-        }.toTypedArray()
-        val checked = BooleanArray(ids.size) { ids[it] in selectedStudentIds }
-        AlertDialog.Builder(requireContext())
-            .setTitle("Ученики занятия (можно несколько)")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                if (isChecked) selectedStudentIds.add(ids[which]) else selectedStudentIds.remove(ids[which])
+        val ctx = requireContext()
+        fun dp(v: Int) = UiKit.dp(ctx, v)
+        // работаем с копией — «Отмена» ничего не меняет
+        val chosen = linkedSetOf<Long>().apply { addAll(selectedStudentIds) }
+
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val card = UiKit.card(ctx)
+        card.addView(UiKit.screenTitle(ctx, "Кто занимается"))
+
+        val counter = TextView(ctx).apply {
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(UiKit.textHint(ctx))
+            setPadding(0, 0, 0, dp(10))
+        }
+        card.addView(counter)
+
+        val (searchRow, searchInput, _) = UiKit.fieldRow(
+            ctx, android.R.drawable.ic_menu_search,
+            "Поиск: имя, родитель, телефон", InputType.TYPE_CLASS_TEXT
+        )
+        card.addView(searchRow)
+
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val listScroll = ScrollView(ctx).apply {
+            addView(listBox)
+            isVerticalScrollBarEnabled = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.42).toInt()
+            )
+        }
+        card.addView(listScroll)
+
+        fun matches(s: StudentEntity, q: String): Boolean =
+            q.isBlank() ||
+                    s.fullName().lowercase().contains(q) ||
+                    s.parentName.lowercase().contains(q) ||
+                    s.phone.lowercase().contains(q)
+
+        fun filtered(): List<StudentEntity> {
+            val q = searchInput.text.toString().trim().lowercase()
+            return studentsList.filter { matches(it, q) }
+                .sortedWith(
+                    compareByDescending<StudentEntity> { it.id in chosen }
+                        .thenBy { it.fullName().lowercase() }
+                )
+        }
+
+        fun render() {
+            val list = filtered()
+            counter.text = when {
+                chosen.isEmpty() -> "Никто не выбран · найдено: ${list.size}"
+                chosen.size == 1 -> "Выбран 1 ученик · найдено: ${list.size}"
+                else -> "Выбрано: ${chosen.size} — групповое занятие"
             }
-            .setPositiveButton("Готово") { _, _ -> updateStudentsUi() }
-            .setNegativeButton("Отмена", null).show()
+            listBox.removeAllViews()
+            if (list.isEmpty()) {
+                listBox.addView(TextView(ctx).apply {
+                    text = "Никого не найдено. Измените запрос."
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(UiKit.textHint(ctx))
+                    setPadding(0, dp(16), 0, dp(16))
+                })
+                return
+            }
+            list.forEach { s ->
+                val on = s.id in chosen
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiKit.roundedInt(
+                        if (on) UiKit.successBg(ctx) else UiKit.fieldBg(ctx), 12, ctx
+                    )
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(6) }
+                    setOnClickListener {
+                        if (chosen.contains(s.id)) chosen.remove(s.id) else chosen.add(s.id)
+                        render()
+                    }
+                }
+                val texts = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                texts.addView(TextView(ctx).apply {
+                    text = s.fullName()
+                    textSize = 15f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(UiKit.textMain(ctx))
+                    maxLines = 2
+                })
+                texts.addView(TextView(ctx).apply {
+                    text = buildString {
+                        append(UiKit.money(s.pricePerLesson))
+                        if (s.groupPricePerLesson > 0) append(" · группа ${UiKit.money(s.groupPricePerLesson)}")
+                        append(" · остаток ${s.remainingLessons()}")
+                        if (s.parentName.isNotBlank()) append(" · ${s.parentName}")
+                    }
+                    textSize = 12f
+                    setTextColor(UiKit.textHint(ctx))
+                    maxLines = 2
+                })
+                row.addView(texts)
+                row.addView(TextView(ctx).apply {
+                    text = if (on) "✓" else ""
+                    textSize = 20f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(UiKit.accent(ctx))
+                    gravity = Gravity.CENTER
+                    minWidth = dp(28)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = dp(8) }
+                })
+                listBox.addView(row)
+            }
+        }
+
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) { render() }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+
+        val quick = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        quick.addView(UiKit.secondaryButton(ctx, "＋ Все найденные") {
+            filtered().forEach { chosen.add(it.id) }
+            render()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(8) }
+        })
+        quick.addView(UiKit.secondaryButton(ctx, "Сбросить") {
+            chosen.clear(); render()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(quick)
+
+        val buttons = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        buttons.addView(UiKit.secondaryButton(ctx, "Отмена") { dialog.dismiss() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(10) }
+        })
+        buttons.addView(UiKit.primaryButton(ctx, "Готово") {
+            selectedStudentIds.clear()
+            selectedStudentIds.addAll(chosen)
+            dialog.dismiss()
+            updateStudentsUi()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(buttons)
+
+        render()
+
+        dialog.setContentView(ScrollView(ctx).apply { addView(card) })
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun openRepeatSettings() {
