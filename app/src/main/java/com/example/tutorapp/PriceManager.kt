@@ -63,13 +63,54 @@ object PriceManager {
     suspend fun groupPrice(db: AppDatabase, student: StudentEntity, date: String): Double =
         priceFor(db, student, date).second
 
+    /**
+     * ПОЛНАЯ стоимость занятия по ставкам на дату (без учёта зафиксированной цены).
+     * Для группы = сумма ставок всех участников.
+     * Если ставки нулевые — берём вручную заданный общий итог группы.
+     */
+    suspend fun lessonTotal(db: AppDatabase, lesson: LessonEntity): Double {
+        if (lesson.isPersonalEvent()) return 0.0
+        val ids = lesson.getStudentIdList()
+        if (ids.isEmpty()) return 0.0
+        val parts = ids.mapNotNull { db.studentDao().getStudentById(it) }
+        if (parts.isEmpty()) return 0.0
+        val sum = if (lesson.isGroup || ids.size > 1) parts.sumOf { groupPrice(db, it, lesson.date) }
+        else soloPrice(db, parts.first(), lesson.date)
+        return if (sum > 0) sum else lesson.groupPriceTotal
+    }
+
+    /** Стоимость занятия целиком: сначала зафиксированная, иначе по ставкам на дату. */
     suspend fun lessonPrice(db: AppDatabase, lesson: LessonEntity): Double {
         if (lesson.priceAtDate > 0) return lesson.priceAtDate
-        val parts = lesson.getStudentIdList().mapNotNull { db.studentDao().getStudentById(it) }
-        if (parts.isEmpty()) return 0.0
-        return if (lesson.isGroup) parts.sumOf { groupPrice(db, it, lesson.date) }
-        else soloPrice(db, parts.first(), lesson.date)
+        return lessonTotal(db, lesson)
     }
+
+    /**
+     * Доля КОНКРЕТНОГО ученика в занятии.
+     * Главное правило: в группе каждый платит СВОЮ ставку, а не итог всего занятия.
+     * Solo  — зафиксированная цена или индивидуальная ставка на дату.
+     *.Group — личная групповая ставка на дату; если она не задана,
+     *         делим общий итог поровну между участниками.
+     */
+    suspend fun lessonPriceForStudent(db: AppDatabase, lesson: LessonEntity, studentId: Long): Double {
+        if (lesson.isPersonalEvent()) return 0.0
+        val ids = lesson.getStudentIdList()
+        if (studentId <= 0 || studentId !in ids) return 0.0
+        val student = db.studentDao().getStudentById(studentId) ?: return 0.0
+
+        if (!lesson.isGroup && ids.size <= 1) {
+            return if (lesson.priceAtDate > 0) lesson.priceAtDate
+            else soloPrice(db, student, lesson.date)
+        }
+
+        val own = groupPrice(db, student, lesson.date)
+        if (own > 0) return own
+
+        val total = if (lesson.groupPriceTotal > 0) lesson.groupPriceTotal else lesson.priceAtDate
+        return if (total > 0) round2(total / ids.size) else 0.0
+    }
+
+    private fun round2(v: Double): Double = Math.round(v * 100.0) / 100.0
 
     suspend fun ensureHistory(db: AppDatabase, student: StudentEntity, author: String = "телефон") {
         if (student.id <= 0) return
@@ -200,14 +241,18 @@ object PriceManager {
         backfillZeroPrices(db, student.id)
     }
 
-    /** Пересчёт стоимости будущих занятий. */
+    /**
+     * Пересчёт стоимости будущих занятий.
+     * ВАЖНО: в priceAtDate всегда пишется ИТОГ занятия (для группы — сумма участников),
+     * а не ставка одного ученика. Доля ученика считается в lessonPriceForStudent().
+     */
     suspend fun recalcFutureLessons(db: AppDatabase, studentId: Long) {
-        val student = db.studentDao().getStudentById(studentId) ?: return
+        if (db.studentDao().getStudentById(studentId) == null) return
         val todayStr = today()
         db.lessonDao().getLessonsByStudent(studentId)
             .filter { it.date >= todayStr && it.status == 0 && !it.isDeleted }
             .forEach { l ->
-                val p = if (l.isGroup) groupPrice(db, student, l.date) else soloPrice(db, student, l.date)
+                val p = lessonTotal(db, l)
                 if (l.priceAtDate != p) {
                     val saved = l.copy(priceAtDate = p, updatedAt = SyncQueueManager.nowIso())
                     db.lessonDao().updateLesson(saved)

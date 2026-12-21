@@ -30,7 +30,8 @@ object BalanceCalculator {
         val conductedList = db.lessonDao().getLessonsByStudent(student.id)
             .filter { !it.isDeleted && it.isBillable() && student.id in it.getStudentIdList() }
         val conducted = conductedList.size
-        val moneyEarned = conductedList.sumOf { PriceManager.lessonPrice(db, it) }
+        // В группе списываем ЛИЧНУЮ ставку ученика, а не итог всего занятия.
+        val moneyEarned = conductedList.sumOf { PriceManager.lessonPriceForStudent(db, it, student.id) }
 
         val remaining = paid - expired - conducted
         val moneyBalance = moneyPaid - moneyEarned
