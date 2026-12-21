@@ -105,6 +105,7 @@ class SettingsFragment : Fragment() {
         setupWidget(view)
         setupBackup(view)
         setupMaintenance(view)
+        setupFeatures(view)
     }
 
     private fun bindSection(root: View, headerId: Int, bodyId: Int) {
@@ -122,6 +123,23 @@ class SettingsFragment : Fragment() {
             body.visibility = if (open) View.VISIBLE else View.GONE
             header.findViewWithTag<TextView>("arrow")?.text = if (open) "▲" else "▼"
         }
+    }
+
+    // ===== ФУНКЦИИ ПРИЛОЖЕНИЯ =====
+    /**
+     * Секция строится программно (AppFeatures) и вставляется сразу после «Назад».
+     * Разметка fragment_settings.xml не меняется.
+     */
+    private fun setupFeatures(view: View) {
+        val ctx = requireContext()
+        val root = view.findViewById<View>(R.id.btnSettingsBack).parent as? LinearLayout ?: return
+        val (card, header, body) = AppFeatures.buildCard(ctx) { AppFeatures.applyVisibility(view) }
+        root.addView(card, 1)
+        val index = sections.size
+        sections.add(header to body)
+        body.visibility = View.GONE
+        header.setOnClickListener { toggleSection(index) }
+        AppFeatures.applyVisibility(view)
     }
 
     private fun numberDialog(
@@ -613,7 +631,6 @@ class SettingsFragment : Fragment() {
             .setNegativeButton("Отмена", null)
             .show()
     }
-
 
     private suspend fun exportCsv(monthsBack: Int, periodLabel: String, status: TextView) {
         val ctx = requireContext()
