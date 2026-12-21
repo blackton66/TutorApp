@@ -6,7 +6,6 @@ import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ImageView
@@ -59,6 +58,9 @@ class StatsFragment : Fragment() {
     private var financeQuery = ""
     private var lastFinanceQuery: String? = null
 
+    /** живой поиск по ученикам во вкладке «Статистика» */
+    private var statsQuery = ""
+
     /**
      * Раскрытые занятия. Живёт во фрагменте, а не в адаптере:
      * адаптер пересоздаётся после каждой оплаты, раскрытие не должно сбрасываться.
@@ -92,9 +94,11 @@ class StatsFragment : Fragment() {
         recyclerFinanceLessons?.layoutManager = LinearLayoutManager(context)
         recyclerBalanceStudents?.layoutManager = LinearLayoutManager(context)
 
-        // системный спиннер-фильтр больше не нужен: вместо него живой поиск
+        // системные спиннеры-фильтры больше не нужны: вместо них живой поиск
         spinnerStudentFilter?.visibility = View.GONE
-        attachFinanceSearch(view)
+        spinnerStatsStudentFilter?.visibility = View.GONE
+        attachFinanceSearch()
+        attachStatsSearch()
 
         tabLayout?.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab?) { switchScreen(tab?.position ?: 0) }
@@ -118,7 +122,7 @@ class StatsFragment : Fragment() {
     }
 
     /** Поле поиска ученика сверху списка занятий. Печатаете — список сужается. */
-    private fun attachFinanceSearch(view: View) {
+    private fun attachFinanceSearch() {
         val ctx = requireContext()
         val host = screenLessons ?: return
         val (row, input, _) = UiKit.fieldRow(
@@ -136,6 +140,28 @@ class StatsFragment : Fragment() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         host.addView(row, 0)
+    }
+
+    /** Поле поиска ученика сверху экрана статистики. */
+    private fun attachStatsSearch() {
+        val ctx = requireContext()
+        val scroll = screenStats ?: return
+        val inner = scroll.getChildAt(0) as? LinearLayout ?: return
+        val (row, input, _) = UiKit.fieldRow(
+            ctx, android.R.drawable.ic_menu_search,
+            "Поиск ученика: имя или родитель", InputType.TYPE_CLASS_TEXT
+        )
+        (row.layoutParams as? LinearLayout.LayoutParams)?.topMargin = UiKit.dp(ctx, 2)
+        (row.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = UiKit.dp(ctx, 10)
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {
+                statsQuery = s?.toString().orEmpty()
+                loadStatsScreen()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        inner.addView(row, 0)
     }
 
     override fun onResume() {
@@ -161,30 +187,17 @@ class StatsFragment : Fragment() {
 
     private suspend fun setupSpinners() {
         studentsCache = db.studentDao().getAllStudents().first().filter { !it.isDeleted }
-        val names = listOf("Все ученики") + studentsCache.map { it.fullName() }
-        // спиннер занятий скрыт, адаптор ему не нужен; статистика использует свой
-        spinnerStatsStudentFilter?.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, names)
-            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        spinnerStatsStudentFilter?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { loadStatsScreen() }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
         val periods = arrayOf("За 3 месяца", "За 6 месяцев", "За год")
         spinnerStatsPeriod?.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, periods)
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        spinnerStatsPeriod?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { loadStatsScreen() }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
+        spinnerStatsPeriod?.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) { loadStatsScreen() }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
     }
 
     private fun monthsCount(): Int = when (spinnerStatsPeriod?.selectedItemPosition ?: 0) {
         1 -> 6; 2 -> 12; else -> 3
-    }
-
-    private fun selectedStudentId(spinner: Spinner?): Long? {
-        val pos = spinner?.selectedItemPosition ?: 0
-        return if (pos == 0) null else studentsCache.getOrNull(pos - 1)?.id
     }
 
     // ==================== НАЧАЛО ЗАНЯТИЯ / ДОСТУП К ОПЛАТЕ ====================
@@ -541,14 +554,25 @@ class StatsFragment : Fragment() {
         }
     }
 
+    // ==================== СТАТИСТИКА С ЖИВЫМ ПОИСКОМ ====================
+
     private fun loadStatsScreen() {
         lifecycleScope.launch {
             BalanceCalculator.recalculateAll(db)
-            val aliveIds = db.studentDao().getAllStudents().first().filter { !it.isDeleted }.map { it.id }.toSet()
+            val students = db.studentDao().getAllStudents().first().filter { !it.isDeleted }
+            studentsCache = students
+            val nameById = students.associateBy { it.id }
+            val aliveIds = students.map { it.id }.toSet()
             val allPayments = db.paymentDao().getAllPayments().first()
                 .filter { !it.isDeleted && it.studentId in aliveIds }
-            val filterId = selectedStudentId(spinnerStatsStudentFilter)
-            val byStudent = if (filterId == null) allPayments else allPayments.filter { it.studentId == filterId }
+
+            // живой поиск: платежи только подходящих учеников
+            val q = statsQuery.trim().lowercase()
+            val byStudent = if (q.isBlank()) allPayments else allPayments.filter { p ->
+                val s = nameById[p.studentId] ?: return@filter false
+                s.fullName().lowercase().contains(q) || s.parentName.lowercase().contains(q)
+            }
+
             val months = monthsCount()
             val from = Calendar.getInstance().apply {
                 add(Calendar.MONTH, -(months - 1)); set(Calendar.DAY_OF_MONTH, 1)
@@ -558,27 +582,34 @@ class StatsFragment : Fragment() {
             tvStatsTotalIncome?.text = UiKit.money(periodPayments.sumOf { it.amount })
             val cash = periodPayments.filter { it.type == TopUpDialog.TYPE_CASH }.sumOf { it.amount }
             val transfer = periodPayments.filter { it.type != TopUpDialog.TYPE_CASH }.sumOf { it.amount }
-            tvStatsBreakdown?.text =
-                "Наличные: ${UiKit.money(cash)}\nПеревод (безнал): ${UiKit.money(transfer)}\n" +
-                        "Оплачено занятий: ${periodPayments.sumOf { it.lessonsCount }}"
+            tvStatsBreakdown?.text = buildString {
+                if (q.isNotBlank()) append("По запросу «$q»:\n")
+                append("Наличные: ${UiKit.money(cash)}\nПеревод (безнал): ${UiKit.money(transfer)}\n")
+                append("Оплачено занятий: ${periodPayments.sumOf { it.lessonsCount }}")
+            }
             setupBarChart(periodPayments, months)
-            renderDebtors(filterId)
+            renderDebtors(q)
         }
     }
 
-    private suspend fun renderDebtors(filterId: Long?) {
+    private suspend fun renderDebtors(query: String) {
         val container = containerDebtors ?: return
         while (container.childCount > 1) container.removeViewAt(1)
         val ctx = requireContext()
         val students = db.studentDao().getAllStudents().first()
-            .filter { !it.isDeleted && !it.isArchived && (filterId == null || it.id == filterId) }
+            .filter { !it.isDeleted && !it.isArchived }
+            .filter {
+                query.isBlank() ||
+                        it.fullName().lowercase().contains(query) ||
+                        it.parentName.lowercase().contains(query)
+            }
         val withBalance = students.map { it to BalanceCalculator.forStudent(db, it) }
             .filter { (_, b) -> b.moneyBalance < 0 || b.remainingLessons <= 0 }
             .sortedBy { (_, b) -> b.moneyBalance }
 
         if (withBalance.isEmpty()) {
             container.addView(TextView(ctx).apply {
-                text = "Все занятия оплачены 👍"
+                text = if (query.isBlank()) "Все занятия оплачены 👍" else "По запросу долгов нет 👍"
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(Color.parseColor(UiKit.GREEN))
             })
