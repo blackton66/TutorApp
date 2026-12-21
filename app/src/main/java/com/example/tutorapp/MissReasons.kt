@@ -1,0 +1,221 @@
+package com.example.tutorapp
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * Причины пропуска занятия.
+ *
+ * Уважительная   → status 2 (не тарифицируется, деньги НЕ списываем)
+ * Неуважительная → status 3 (списываем стоимость)
+ *
+ * Решение о деньгах хранится в status занятия — он уже синхронизируется.
+ * Текст причины — одной помеченной строкой в note (тоже синхронизируется
+ * и попадает в бэкап). Поэтому схема Room не меняется: миграция не нужна.
+ */
+object MissReasons {
+
+    /** Метка строки причины внутри note. */
+    const val MARK = "⚠️ Пропуск: "
+
+    data class Reason(val code: String, val title: String, val excused: Boolean)
+
+    val EXCUSED = listOf(
+        Reason("ill", "Болезнь (со слов родителя)", true),
+        Reason("ill_doc", "Болезнь со справкой", true),
+        Reason("family", "Семейные обстоятельства / форс-мажор", true),
+        Reason("warned", "Предупредил заранее", true),
+        Reason("school", "Школа / экзамен / олимпиада", true),
+        Reason("tutor", "Отмена по инициативе репетитора", true),
+        Reason("other_ok", "Другое (уважительная)", true)
+    )
+
+    val NOT_EXCUSED = listOf(
+        Reason("forgot", "Забыл", false),
+        Reason("overslept", "Проспал", false),
+        Reason("noshow", "Не пришёл без предупреждения", false),
+        Reason("late", "Опоздал / ушёл раньше", false),
+        Reason("late_cancel", "Отмена позже окна без причины", false),
+        Reason("other_bad", "Другое (неуважительная)", false)
+    )
+
+    val ALL = EXCUSED + NOT_EXCUSED
+
+    fun byCode(code: String): Reason? = ALL.firstOrNull { it.code == code }
+
+    /** Дописываем причину в note одной строкой (старую строку причины заменяем). */
+    fun write(note: String, reason: Reason, comment: String): String {
+        val clean = strip(note)
+        val line = MARK + reason.title + if (comment.isBlank()) "" else " — $comment"
+        return if (clean.isBlank()) line else "$clean\n$line"
+    }
+
+    /** Убираем строку причины из note (при возврате в план / проведении). */
+    fun strip(note: String): String =
+        note.lines().filterNot { it.trim().startsWith(MARK) }.joinToString("\n").trim()
+
+    /** Текст причины без метки ("" = причины нет). */
+    fun reasonOf(note: String): String {
+        val line = note.lines().firstOrNull { it.trim().startsWith(MARK) } ?: return ""
+        return line.trim().removePrefix(MARK).trim()
+    }
+
+    fun hasReason(note: String): Boolean = reasonOf(note).isNotBlank()
+
+    /**
+     * Диалог выбора причины.
+     * chargeAmount — сколько спишется, если причина неуважительная;
+     * onResult(причина, комментарий, invert) — invert = «исключение»,
+     * итоговое списание = reason.excused xor invert.
+     */
+    fun show(
+        context: Context,
+        subtitle: String,
+        chargeAmount: Double,
+        currentTitle: String = "",
+        onResult: (Reason, String, Boolean) -> Unit
+    ) {
+        fun dp(v: Int) = UiKit.dp(context, v)
+
+        val dialog = Dialog(context)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val card = UiKit.card(context)
+        card.addView(UiKit.screenTitle(context, "Почему пропущено?"))
+        card.addView(TextView(context).apply {
+            text = subtitle
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(UiKit.textHint(context))
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val rg = RadioGroup(context).apply { orientation = LinearLayout.VERTICAL }
+        val byId = mutableMapOf<Int, Reason>()
+
+        fun header(caption: String, color: String) {
+            rg.addView(TextView(context).apply {
+                text = caption
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor(color))
+                setPadding(0, dp(12), 0, dp(2))
+            })
+        }
+        fun addReason(r: Reason) {
+            val rb = RadioButton(context).apply {
+                id = View.generateViewId()
+                text = r.title
+                textSize = 15f
+                setTextColor(UiKit.textMain(context))
+                setPadding(dp(2), dp(6), 0, dp(6))
+            }
+            byId[rb.id] = r
+            rg.addView(rb)
+            if (currentTitle.isNotBlank() && currentTitle.startsWith(r.title)) rb.isChecked = true
+        }
+        header("Уважительная — деньги НЕ списываем", UiKit.GREEN)
+        EXCUSED.forEach { addReason(it) }
+        header("Неуважительная — списываем", UiKit.RED)
+        NOT_EXCUSED.forEach { addReason(it) }
+        card.addView(rg)
+
+        val comment = EditText(context).apply {
+            hint = "Комментарий (необязательно)"
+            textSize = 14f
+            setTextColor(UiKit.textMain(context))
+            setHintTextColor(UiKit.textHint(context))
+            background = UiKit.roundedInt(UiKit.fieldBg(context), 12, context)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        card.addView(comment)
+
+        val cbOverride = CheckBox(context).apply {
+            text = "Исключение: переопределить списание"
+            textSize = 14f
+            setTextColor(UiKit.textMain(context))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        card.addView(cbOverride)
+
+        val hint = TextView(context).apply {
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        card.addView(hint)
+
+        fun selected(): Reason? = byId[rg.checkedRadioButtonId]
+        fun refresh() {
+            val r = selected()
+            if (r == null) {
+                hint.text = "Выберите причину"
+                hint.setTextColor(UiKit.textHint(context))
+                cbOverride.isEnabled = false
+                return
+            }
+            cbOverride.isEnabled = true
+            cbOverride.text = if (r.excused) "Исключение: всё равно списать"
+            else "Исключение: не списывать"
+            val billable = r.excused xor cbOverride.isChecked
+            hint.text = if (billable) "Спишется ${UiKit.money(chargeAmount)}" else "Деньги НЕ списываются"
+            hint.setTextColor(Color.parseColor(if (billable) UiKit.RED else UiKit.GREEN))
+        }
+        rg.setOnCheckedChangeListener { _, _ -> refresh() }
+        cbOverride.setOnCheckedChangeListener { _, _ -> refresh() }
+        refresh()
+
+        val buttons = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        buttons.addView(UiKit.secondaryButton(context, "Отмена") { dialog.dismiss() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(10) }
+        })
+        buttons.addView(UiKit.primaryButton(context, "Сохранить") {
+            val r = selected()
+            if (r == null) {
+                Toast.makeText(context, "Выберите причину", Toast.LENGTH_SHORT).show()
+                return@primaryButton
+            }
+            val text = comment.text.toString().trim()
+            val invert = cbOverride.isChecked
+            dialog.dismiss()
+            onResult(r, text, invert)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(buttons)
+
+        dialog.setContentView(ScrollView(context).apply { addView(card) })
+        dialog.show()
+        dialog.window?.setLayout(
+            (context.resources.displayMetrics.widthPixels * 0.94).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+}

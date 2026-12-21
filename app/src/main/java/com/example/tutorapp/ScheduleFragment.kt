@@ -51,7 +51,9 @@ data class LessonViewItem(
     val status: Int, val isGroup: Boolean, val duration: Int,
     val studentIds: List<Long>, val priceTotal: Double,
     /** участники с личной ценой и статусом оплаты — для построчного показа */
-    val participants: List<LessonParticipant> = emptyList()
+    val participants: List<LessonParticipant> = emptyList(),
+    /** причина пропуска (из note), пусто = причины нет */
+    val cancelReason: String = ""
 )
 
 class ScheduleFragment : Fragment() {
@@ -339,7 +341,7 @@ class ScheduleFragment : Fragment() {
         val frozen = students.any { it.isFrozen(today()) }
         val many = l.isGroup || ids.size > 1
         val base = when {
-            l.isPersonalEvent() -> "🔒 ${l.note.ifBlank { "Личное событие" }}"
+            l.isPersonalEvent() -> "🔒 ${MissReasons.strip(l.note).ifBlank { "Личное событие" }}"
             !many -> names.firstOrNull() ?: "Ученик удалён"
             !l.groupName.isNullOrBlank() -> l.groupName!!
             else -> "Группа (${ids.size})"
@@ -358,7 +360,8 @@ class ScheduleFragment : Fragment() {
         }
         return LessonViewItem(
             l.id, l.time, if (frozen) "$base ❄️" else base,
-            sub, l.status, many, l.durationMinutes, ids, lessonPrice(l), participants
+            sub, l.status, many, l.durationMinutes, ids, lessonPrice(l), participants,
+            MissReasons.reasonOf(l.note)
         )
     }
 
@@ -566,6 +569,7 @@ class ScheduleFragment : Fragment() {
 
         if (item.status != 4 && item.studentIds.isNotEmpty()) {
             actions.add(StudentMenuPopup.Item("Состав занятия (ученики)", android.R.drawable.ic_menu_myplaces) { editGroupMembers(item) })
+            actions.add(StudentMenuPopup.Item("Отметить пропуск (причина)", android.R.drawable.ic_menu_help) { markMissed(item) })
         }
         if (many) {
             actions.add(StudentMenuPopup.Item("Оплатить всем участникам", android.R.drawable.ic_input_add) { payGroup(item) })
@@ -591,6 +595,7 @@ class ScheduleFragment : Fragment() {
             append(item.title).append(" · ").append(item.time)
             if (item.subtitle.isNotBlank()) append("\n").append(item.subtitle)
             if (item.priceTotal > 0) append("\nСтоимость: ${UiKit.money(item.priceTotal)}")
+            if (item.cancelReason.isNotBlank()) append("\nПричина: ${item.cancelReason}")
         }
         StudentMenuPopup.show(requireContext(), recyclerLessons, title, actions)
     }
@@ -617,7 +622,11 @@ class ScheduleFragment : Fragment() {
             val prev = l.status
             // фиксируем стоимость на дату занятия (партия A)
             val price = if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l)
-            val saved = l.copy(status = 1, priceAtDate = price, updatedAt = nowIso())
+            // занятие состоялось — причина пропуска больше не актуальна
+            val saved = l.copy(
+                status = 1, priceAtDate = price,
+                note = MissReasons.strip(l.note), updatedAt = nowIso()
+            )
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
             l.getStudentIdList().forEach { sid ->
@@ -647,6 +656,75 @@ class ScheduleFragment : Fragment() {
         }
     }
 
+    // ==================== ПРОПУСК ЗАНЯТИЯ ====================
+
+    /** Диалог «почему пропущено»: уважительная — без списания, иначе списываем. */
+    private fun markMissed(item: LessonViewItem) {
+        lifecycleScope.launch {
+            val l = findLesson(item.id) ?: return@launch
+            if (l.isPersonalEvent()) {
+                Toast.makeText(context, "Это личное событие", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val ids = l.getStudentIdList()
+            if (ids.isEmpty()) {
+                Toast.makeText(context, "В занятии нет учеников", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val names = ids.mapNotNull { studentsMap[it]?.fullName() }.joinToString(", ")
+            // списание считаем по ЛИЧНЫМ долям участников, а не по итогу занятия
+            val charge = ids.sumOf { PriceManager.lessonPriceForStudent(db, l, it) }
+            MissReasons.show(
+                context = requireContext(),
+                subtitle = "${UiKit.humanDate(l.date)} · ${l.time}\n$names",
+                chargeAmount = charge,
+                currentTitle = MissReasons.reasonOf(l.note)
+            ) { reason, comment, invert -> applyMissed(l, reason, comment, invert) }
+        }
+    }
+
+    private fun applyMissed(
+        l: LessonEntity, reason: MissReasons.Reason, comment: String, invert: Boolean
+    ) {
+        lifecycleScope.launch {
+            val billable = reason.excused xor invert
+            val status = if (billable) 3 else 2
+            val prevStatus = l.status
+            val price = if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l)
+            val saved = l.copy(
+                status = status,
+                note = MissReasons.write(l.note, reason, comment),
+                priceAtDate = if (billable) price else l.priceAtDate,
+                updatedAt = nowIso()
+            )
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
+            l.getStudentIdList().forEach { sid ->
+                db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
+            }
+            NotificationHelper.clearNotified(requireContext(), l.id)
+            TodayWidgetProvider.refreshAll(requireContext())
+            reload()
+            Toast.makeText(context,
+                if (billable) "Пропуск: ${reason.title}\nСписано ${UiKit.money(price)}"
+                else "Пропуск: ${reason.title}\nДеньги не списаны",
+                Toast.LENGTH_LONG).show()
+            UndoHelper.snackbar(requireActivity(), "Пропуск отмечен") {
+                lifecycleScope.launch {
+                    val back = l.copy(status = prevStatus, updatedAt = nowIso())
+                    db.lessonDao().updateLesson(back)
+                    SyncQueueManager.enqueueLesson(db, back)
+                    l.getStudentIdList().forEach { sid ->
+                        db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
+                    }
+                    TodayWidgetProvider.refreshAll(requireContext())
+                    reload()
+                }
+            }
+            if (!billable) WaitlistNotifier.checkFreedSlot(requireContext(), db, l, l.date)
+        }
+    }
+
     private fun cancelLesson(item: LessonViewItem) {
         lifecycleScope.launch {
             val ctx = requireContext()
@@ -669,6 +747,8 @@ class ScheduleFragment : Fragment() {
                 options.add(StudentMenuPopup.Item("Отменить со списанием",
                     android.R.drawable.ic_menu_delete, danger = true) { applyCancel(l, 3) })
             }
+            options.add(StudentMenuPopup.Item("Указать причину пропуска",
+                android.R.drawable.ic_menu_help) { markMissed(item) })
             val info = if (late)
                 "До занятия ${fmtHours(hoursLeft)} — меньше окна (${fmtWindow(freeHours)})."
             else "До занятия ${fmtHours(hoursLeft)} — бесплатная отмена доступна."
@@ -722,7 +802,9 @@ class ScheduleFragment : Fragment() {
         lifecycleScope.launch {
             val l = findLesson(item.id) ?: return@launch
             val prev = l.status
-            val saved = l.copy(status = status, updatedAt = nowIso())
+            // возврат в план / проведение снимает причину пропуска
+            val note = if (status == 0 || status == 1) MissReasons.strip(l.note) else l.note
+            val saved = l.copy(status = status, note = note, updatedAt = nowIso())
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
             l.getStudentIdList().forEach { sid ->
@@ -1130,7 +1212,8 @@ class ScheduleFragment : Fragment() {
             lifecycleScope.launch {
                 val l = findLesson(item.id) ?: return@launch
                 val newDate = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                val copy = l.copy(id = 0, date = newDate, status = 0, seriesId = "", isAutoGenerated = false, updatedAt = nowIso())
+                val copy = l.copy(id = 0, date = newDate, status = 0, seriesId = "",
+                    isAutoGenerated = false, note = MissReasons.strip(l.note), updatedAt = nowIso())
                 val newId = db.lessonDao().insertLesson(copy)
                 db.lessonDao().getById(newId)?.let { SyncQueueManager.enqueueLesson(db, it) }
                 selectedDate = newDate
@@ -1313,13 +1396,20 @@ class LessonsAdapterNew(
                 if (isNotEmpty()) append(" · ")
                 append("Итого: ${UiKit.money(i.priceTotal)}")
             }
+            if (i.cancelReason.isNotBlank()) {
+                if (isNotEmpty()) append("\n")
+                append("Причина: ${i.cancelReason}")
+            }
         }
         if (sub.isNotBlank()) {
             h.group.visibility = View.VISIBLE
             h.group.text = sub
             h.group.setTextColor(
-                if (many) androidx.core.content.ContextCompat.getColor(ctx, R.color.group_accent)
-                else UiKit.textHint(ctx)
+                when {
+                    i.cancelReason.isNotBlank() -> UiKit.textHint(ctx)
+                    many -> androidx.core.content.ContextCompat.getColor(ctx, R.color.group_accent)
+                    else -> UiKit.textHint(ctx)
+                }
             )
         } else h.group.visibility = View.GONE
 
@@ -1350,13 +1440,13 @@ class LessonsAdapterNew(
                 h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.GREEN))
             }
             2 -> {
-                h.status.text = "Отменено"
+                h.status.text = if (i.cancelReason.isNotBlank()) "Пропуск · без списания" else "Отменено"
                 h.status.setTextColor(Color.parseColor(UiKit.RED))
                 h.btn.text = "X"
                 h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.RED))
             }
             3 -> {
-                h.status.text = "Отменено поздно · списано"
+                h.status.text = "Пропуск · списано"
                 h.status.setTextColor(Color.parseColor(UiKit.ORANGE))
                 h.btn.text = "ШТРАФ"
                 h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.ORANGE))
