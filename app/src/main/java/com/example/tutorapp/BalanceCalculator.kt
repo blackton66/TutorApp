@@ -27,8 +27,11 @@ object BalanceCalculator {
         val paid = payments.sumOf { it.lessonsCount }
         val expired = payments.sumOf { it.expiredLessons }
 
+        // тарифицируемость проверяем ПЕРСОНАЛЬНО: в группе один мог пропустить
+        // по уважительной причине, а остальные занимались
         val conductedList = db.lessonDao().getLessonsByStudent(student.id)
-            .filter { !it.isDeleted && it.isBillable() && student.id in it.getStudentIdList() }
+            .filter { !it.isDeleted && student.id in it.getStudentIdList() }
+            .filter { MissReasons.isBillableFor(it, student.id) }
         val conducted = conductedList.size
         // В группе списываем ЛИЧНУЮ ставку ученика, а не итог всего занятия.
         val moneyEarned = conductedList.sumOf { PriceManager.lessonPriceForStudent(db, it, student.id) }
@@ -101,7 +104,7 @@ object BalanceCalculator {
             if (expired.isEmpty()) return@forEach
 
             val conducted = db.lessonDao().getLessonsByStudent(s.id)
-                .count { !it.isDeleted && it.isBillable() && s.id in it.getStudentIdList() }
+                .count { !it.isDeleted && s.id in it.getStudentIdList() && MissReasons.isBillableFor(it, s.id) }
             var remainingConducted = conducted
 
             val unusedMap = mutableMapOf<Long, Int>()

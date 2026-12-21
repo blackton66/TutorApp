@@ -56,8 +56,8 @@ class StatsFragment : Fragment() {
     private var studentsCache: List<StudentEntity> = emptyList()
 
     /**
-     * Раскрытые группы. Живёт во фрагменте, а не в адаптере:
-     * адаптер пересоздаётся после каждой оплаты, и раскрытие не должно сбрасываться.
+     * Раскрытые занятия. Живёт во фрагменте, а не в адаптере:
+     * адаптер пересоздаётся после каждой оплаты, раскрытие не должно сбрасываться.
      */
     private val expandedGroups = mutableSetOf<Long>()
     private var lastFinanceFilter: Long? = null
@@ -180,7 +180,7 @@ class StatsFragment : Fragment() {
                 compareByDescending<LessonEntity> { it.date }.thenByDescending { it.time }
             )
 
-            // участники: имя + ЛИЧНАЯ цена + оплачено ли именно это занятие
+            // участники: имя + ЛИЧНАЯ цена + оплата + личный пропуск
             val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
             val paid = LessonPayments.paidMap(db, sorted)
             val parts = HashMap<Long, List<LessonParticipant>>()
@@ -192,32 +192,31 @@ class StatsFragment : Fragment() {
                         name = s.fullName(),
                         price = PriceManager.lessonPriceForStudent(db, l, sid),
                         paid = paid.containsKey(LessonPayments.key(l.id, sid)),
-                        frozen = s.isFrozen(todayStr)
+                        frozen = s.isFrozen(todayStr),
+                        billable = MissReasons.isBillableFor(l, sid),
+                        missLabel = MissReasons.labelFor(l.note, sid)
                     )
                 }
             }
 
-            // смена фильтра сбрасывает раскрытие; при выборе ученика группы
-            // раскрываем, чтобы его строка была видна сразу
+            // смена фильтра сбрасывает раскрытие; при выборе ученика
+            // раскрываем его занятия, чтобы строка была видна сразу
             if (filterId != lastFinanceFilter) {
                 expandedGroups.clear()
-                if (filterId != null) {
-                    sorted.forEach { l ->
-                        if (l.isGroup || l.getStudentIdList().size > 1) expandedGroups.add(l.id)
-                    }
-                }
+                if (filterId != null) sorted.forEach { l -> expandedGroups.add(l.id) }
                 lastFinanceFilter = filterId
             }
 
             recyclerFinanceLessons?.adapter = FinanceLessonsAdapter(sorted, map, parts, expandedGroups,
-                onTogglePay = { l, p -> toggleFinancePay(l, p) }) { showFinanceLessonMenu(it, map) }
+                onTogglePay = { l, p -> toggleFinancePay(l, p) },
+                onMiss = { l, p -> markMissedFor(l, p) }) { showFinanceLessonMenu(it, map) }
         }
     }
 
     /** Кнопка у ученика: оплатить/снять оплату за ЭТО занятие. Без диалогов. */
     private fun toggleFinancePay(l: LessonEntity, p: LessonParticipant) {
         lifecycleScope.launch {
-            if (l.status == 2 || l.isPersonalEvent()) {
+            if (l.status == 2 || l.isPersonalEvent() || !p.billable) {
                 Toast.makeText(context, "Это занятие не тарифицируется", Toast.LENGTH_SHORT).show()
                 return@launch
             }
@@ -235,6 +234,100 @@ class StatsFragment : Fragment() {
                 lifecycleScope.launch {
                     LessonPayments.toggle(db, lesson, student)
                     TodayWidgetProvider.refreshAll(requireContext())
+                    loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
+                }
+            }
+        }
+    }
+
+    // ==================== ПРОПУСК КОНКРЕТНОГО УЧЕНИКА ====================
+
+    private fun markMissedFor(l: LessonEntity, p: LessonParticipant) {
+        lifecycleScope.launch {
+            val lesson = db.lessonDao().getById(l.id) ?: return@launch
+            if (lesson.isPersonalEvent()) {
+                Toast.makeText(context, "Это личное событие", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val student = db.studentDao().getStudentById(p.studentId) ?: return@launch
+            val current = MissReasons.missOf(lesson.note, student.id)
+            MissReasons.show(
+                context = requireContext(),
+                subtitle = "${student.fullName()}\n${UiKit.humanDate(lesson.date)} · ${lesson.time}",
+                chargeAmount = PriceManager.lessonPriceForStudent(db, lesson, student.id),
+                currentTitle = current?.title ?: "",
+                allowClear = current != null,
+                onClear = { clearMissedFor(lesson, student) }
+            ) { reason, comment, invert -> applyMissedFor(lesson, student, reason, comment, invert) }
+        }
+    }
+
+    private fun applyMissedFor(
+        lesson: LessonEntity, student: StudentEntity,
+        reason: MissReasons.Reason, comment: String, invert: Boolean
+    ) {
+        lifecycleScope.launch {
+            val before = lesson.copy()
+            val excused = reason.excused xor invert
+            val solo = lesson.getStudentIdList().size <= 1
+            // одиночное: статус занятия отражает пропуск;
+            // группа: занятие состоялось для остальных, статус не трогаем (кроме плана)
+            val newStatus = when {
+                solo -> if (excused) 2 else 3
+                lesson.status == 0 -> 1
+                else -> lesson.status
+            }
+            val price = if (lesson.priceAtDate > 0) lesson.priceAtDate
+            else PriceManager.lessonPrice(db, lesson)
+            val saved = lesson.copy(
+                status = newStatus,
+                note = MissReasons.writeFor(lesson.note, student.id, reason, comment, excused),
+                priceAtDate = if (!excused && price > 0) price else lesson.priceAtDate,
+                updatedAt = nowIso()
+            )
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
+            BalanceCalculator.recalculate(db, student)
+            TodayWidgetProvider.refreshAll(requireContext())
+            Toast.makeText(context,
+                if (excused) "${student.fullName()}: пропуск, деньги не списаны"
+                else "${student.fullName()}: пропуск, списано ${UiKit.money(PriceManager.lessonPriceForStudent(db, saved, student.id))}",
+                Toast.LENGTH_LONG).show()
+            loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
+            UndoHelper.snackbar(requireActivity(), "Пропуск отмечен") {
+                lifecycleScope.launch {
+                    val back = before.copy(updatedAt = nowIso())
+                    db.lessonDao().updateLesson(back)
+                    SyncQueueManager.enqueueLesson(db, back)
+                    BalanceCalculator.recalculate(db, student)
+                    TodayWidgetProvider.refreshAll(requireContext())
+                    loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
+                }
+            }
+        }
+    }
+
+    private fun clearMissedFor(lesson: LessonEntity, student: StudentEntity) {
+        lifecycleScope.launch {
+            val before = lesson.copy()
+            val solo = lesson.getStudentIdList().size <= 1
+            val saved = lesson.copy(
+                status = if (solo) 0 else lesson.status,
+                note = MissReasons.clearFor(lesson.note, student.id),
+                updatedAt = nowIso()
+            )
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
+            BalanceCalculator.recalculate(db, student)
+            TodayWidgetProvider.refreshAll(requireContext())
+            Toast.makeText(context, "${student.fullName()}: пропуск снят", Toast.LENGTH_SHORT).show()
+            loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
+            UndoHelper.snackbar(requireActivity(), "Пропуск снят") {
+                lifecycleScope.launch {
+                    val back = before.copy(updatedAt = nowIso())
+                    db.lessonDao().updateLesson(back)
+                    SyncQueueManager.enqueueLesson(db, back)
+                    BalanceCalculator.recalculate(db, student)
                     loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
                 }
             }
@@ -271,7 +364,9 @@ class StatsFragment : Fragment() {
     private fun setLessonStatus(l: LessonEntity, status: Int) {
         lifecycleScope.launch {
             val price = if (status == 1 && l.priceAtDate <= 0) PriceManager.lessonPrice(db, l) else l.priceAtDate
-            val saved = l.copy(status = status, priceAtDate = price, updatedAt = nowIso())
+            // возврат в план снимает и общие, и персональные причины пропуска
+            val note = if (status == 0) MissReasons.strip(l.note) else MissReasons.stripLegacy(l.note)
+            val saved = l.copy(status = status, priceAtDate = price, note = note, updatedAt = nowIso())
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
             l.getStudentIdList().forEach { sid ->
@@ -522,17 +617,19 @@ class StatsFragment : Fragment() {
 // ==================== АДАПТЕРЫ ====================
 
 /**
- * Список занятий в финансах.
- * Группы — аккордеон: свёрнуты по умолчанию, тап по шапке раскрывает состав.
- * Индивидуальные занятия остаются плоскими (одна строка с кнопкой оплаты).
+ * Список занятий в финансах — аккордеон для ВСЕХ занятий.
+ * Свёрнуто: заголовок, дата, сумма, статус и краткая сводка оплаты.
+ * Тап раскрывает строки учеников с кнопками оплаты.
+ * Долгий тап по строке ученика — причина пропуска лично ему.
  */
 class FinanceLessonsAdapter(
     private val lessons: List<LessonEntity>,
     private val studentMap: Map<Long, StudentEntity>,
     private val participantsMap: Map<Long, List<LessonParticipant>> = emptyMap(),
-    /** общее состояние раскрытия — принадлежит фрагменту, переживает пересоздание адаптера */
+    /** общее состояние раскрытия — принадлежит фрагменту */
     private val expandedIds: MutableSet<Long> = mutableSetOf(),
     private val onTogglePay: (LessonEntity, LessonParticipant) -> Unit = { _, _ -> },
+    private val onMiss: (LessonEntity, LessonParticipant) -> Unit = { _, _ -> },
     private val onClick: (LessonEntity) -> Unit
 ) : RecyclerView.Adapter<FinanceLessonsAdapter.ViewHolder>() {
 
@@ -557,7 +654,8 @@ class FinanceLessonsAdapter(
         val participants = l.getStudentIdList().mapNotNull { studentMap[it] }
         val parts = participantsMap[l.id].orEmpty()
         val many = l.isGroup || parts.size > 1
-        val expanded = many && l.id in expandedIds
+        val collapsible = parts.isNotEmpty()
+        val expanded = collapsible && l.id in expandedIds
 
         h.name.text = when {
             l.isPersonalEvent() -> "🔒 Личное событие"
@@ -593,7 +691,7 @@ class FinanceLessonsAdapter(
                 h.btn.text = "ШТРАФ"
                 h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.ORANGE))
                 h.badge.visibility = View.VISIBLE
-                h.badge.text = "Поздняя отмена · списано"
+                h.badge.text = "Пропуск · списано"
             }
             else -> {
                 h.btn.text = "ПЛАН"
@@ -602,21 +700,23 @@ class FinanceLessonsAdapter(
             }
         }
 
-        // шеврон только у групп
-        h.chevron.visibility = if (many) View.VISIBLE else View.GONE
+        h.chevron.visibility = if (collapsible) View.VISIBLE else View.GONE
         h.chevron.text = if (expanded) "▲" else "▼"
         h.chevron.setTextColor(UiKit.textHint(ctx))
 
-        // сводка свёрнутой группы: сколько народу и сколько осталось оплатить
-        if (many && !expanded) {
-            val unpaid = parts.filter { !it.paid }
+        // сводка свёрнутого занятия
+        if (collapsible && !expanded) {
+            val unpaid = parts.filter { !it.paid && it.billable }
             val left = unpaid.sumOf { it.price }
+            val missed = parts.count { it.missLabel.isNotBlank() }
             h.groupHint.visibility = View.VISIBLE
             h.groupHint.text = buildString {
-                append("👥 ${parts.size} ${peopleWord(parts.size)} · оплачено $paidCount/${parts.size}")
+                if (many) append("👥 ${parts.size} ${peopleWord(parts.size)} · ")
+                append("оплачено $paidCount/${parts.size}")
                 if (l.status == 2) append(" · не тарифицируется")
                 else if (unpaid.isEmpty()) append(" · всё оплачено")
                 else append(" · к оплате ${UiKit.money(left)}")
+                if (missed > 0) append(" · пропусков: $missed")
             }
             h.groupHint.setTextColor(
                 if (l.status != 2 && unpaid.isEmpty()) Color.parseColor(UiKit.GREEN)
@@ -624,20 +724,20 @@ class FinanceLessonsAdapter(
             )
         } else h.groupHint.visibility = View.GONE
 
-        // строки участников: у свёрнутой группы не инфлейтим вообще
+        // строки участников: у свёрнутого занятия не инфлейтим вообще
         LessonStudentRows.bind(
             container = h.students,
-            participants = if (!many || expanded) parts else emptyList(),
+            participants = if (!collapsible || expanded) parts else emptyList(),
             showPay = l.status != 2 && !l.isPersonalEvent(),
             alwaysShow = true,
             showNames = many,
+            onMiss = { p -> onMiss(l, p) },
             onPay = { p -> onTogglePay(l, p) }
         )
 
-        // тап по карточке/шапке: группа — раскрыть/свернуть, соло — меню статусов
         val toggle = {
             val now = h.bindingAdapterPosition
-            if (many) {
+            if (collapsible) {
                 if (now != RecyclerView.NO_POSITION) {
                     if (!expandedIds.add(l.id)) expandedIds.remove(l.id)
                     notifyItemChanged(now)

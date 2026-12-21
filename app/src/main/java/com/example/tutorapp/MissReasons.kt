@@ -18,21 +18,28 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Причины пропуска занятия.
+ * Причины пропуска занятия — ТЕПЕРЬ НА КОНКРЕТНОГО УЧЕНИКА.
  *
- * Уважительная   → status 2 (не тарифицируется, деньги НЕ списываем)
- * Неуважительная → status 3 (списываем стоимость)
+ * Уважительная   → с этого ученика деньги НЕ списываем
+ * Неуважительная → списываем его личную ставку
  *
- * Решение о деньгах хранится в status занятия — он уже синхронизируется.
- * Текст причины — одной помеченной строкой в note (тоже синхронизируется
- * и попадает в бэкап). Поэтому схема Room не меняется: миграция не нужна.
+ * Хранение (без миграции Room):
+ *   ⚠️ Пропуск [<studentId>|<1=уваж/0=неуваж>] <причина>[ — комментарий]
+ * Строка живёт в note занятия — поле уже синхронизируется и попадает в бэкап.
+ * Старый формат «⚠️ Пропуск: …» (на всё занятие) продолжает читаться.
  */
 object MissReasons {
 
-    /** Метка строки причины внутри note. */
+    /** Старая метка — причина на всё занятие (оставлена для совместимости). */
     const val MARK = "⚠️ Пропуск: "
 
+    /** Новая метка — причина на ученика. */
+    const val MARK_S = "⚠️ Пропуск ["
+
     data class Reason(val code: String, val title: String, val excused: Boolean)
+
+    /** Пропуск конкретного ученика. excused = true → не списываем. */
+    data class Miss(val studentId: Long, val excused: Boolean, val title: String, val comment: String)
 
     val EXCUSED = listOf(
         Reason("ill", "Болезнь (со слов родителя)", true),
@@ -57,36 +64,125 @@ object MissReasons {
 
     fun byCode(code: String): Reason? = ALL.firstOrNull { it.code == code }
 
-    /** Дописываем причину в note одной строкой (старую строку причины заменяем). */
+    private val LINE_RE = Regex("""^⚠️ Пропуск \[(\d+)\|([01])] (.*)$""")
+
+    // ================= ХРАНЕНИЕ =================
+
+    /** Пишем причину ученику (его прежняя строка заменяется). */
+    fun writeFor(
+        note: String, studentId: Long, reason: Reason, comment: String, excused: Boolean
+    ): String {
+        val clean = clearFor(note, studentId)
+        val tail = reason.title + if (comment.isBlank()) "" else " — $comment"
+        val line = "$MARK_S$studentId|${if (excused) 1 else 0}] $tail"
+        return if (clean.isBlank()) line else "$clean\n$line"
+    }
+
+    /** Убираем причину конкретного ученика. */
+    fun clearFor(note: String, studentId: Long): String =
+        note.lines().filterNot { raw ->
+            val m = LINE_RE.find(raw.trim())
+            m != null && m.groupValues[1].toLongOrNull() == studentId
+        }.joinToString("\n").trim()
+
+    /** Пропуск ученика (null = не отмечен). */
+    fun missOf(note: String, studentId: Long): Miss? {
+        note.lines().forEach { raw ->
+            val m = LINE_RE.find(raw.trim()) ?: return@forEach
+            val sid = m.groupValues[1].toLongOrNull() ?: return@forEach
+            if (sid != studentId) return@forEach
+            val body = m.groupValues[3]
+            val parts = body.split(" — ", limit = 2)
+            return Miss(
+                studentId = sid,
+                excused = m.groupValues[2] == "1",
+                title = parts[0].trim(),
+                comment = parts.getOrNull(1)?.trim() ?: ""
+            )
+        }
+        return null
+    }
+
+    /** Все отмеченные пропуски занятия. */
+    fun misses(note: String): List<Miss> = note.lines().mapNotNull { raw ->
+        val m = LINE_RE.find(raw.trim()) ?: return@mapNotNull null
+        val sid = m.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+        val parts = m.groupValues[3].split(" — ", limit = 2)
+        Miss(sid, m.groupValues[2] == "1", parts[0].trim(), parts.getOrNull(1)?.trim() ?: "")
+    }
+
+    /** Подпись для строки ученика: «Пропуск: Проспал · списано». */
+    fun labelFor(note: String, studentId: Long): String {
+        val m = missOf(note, studentId) ?: return ""
+        return buildString {
+            append("Пропуск: ").append(m.title)
+            if (m.comment.isNotBlank()) append(" — ").append(m.comment)
+            append(if (m.excused) " · не списано" else " · списано")
+        }
+    }
+
+    /**
+     * Тарифицируется ли занятие ДЛЯ КОНКРЕТНОГО УЧЕНИКА.
+     * Отменённое занятие и личное событие — никогда.
+     * Есть personal-пропуск — решает его причина.
+     * Иначе — общий статус занятия.
+     */
+    fun isBillableFor(lesson: LessonEntity, studentId: Long): Boolean {
+        if (lesson.isPersonalEvent() || lesson.status == 2) return false
+        val m = missOf(lesson.note, studentId)
+        if (m != null) return !m.excused
+        return lesson.isBillable()
+    }
+
+    // ================= СОВМЕСТИМОСТЬ СО СТАРЫМ ФОРМАТОМ =================
+
+    /** Старая запись причины на всё занятие. */
     fun write(note: String, reason: Reason, comment: String): String {
         val clean = strip(note)
         val line = MARK + reason.title + if (comment.isBlank()) "" else " — $comment"
         return if (clean.isBlank()) line else "$clean\n$line"
     }
 
-    /** Убираем строку причины из note (при возврате в план / проведении). */
+    /** Убираем ВСЕ строки пропусков (и старые, и по ученикам). */
     fun strip(note: String): String =
+        note.lines().filterNot {
+            val t = it.trim(); t.startsWith(MARK) || t.startsWith(MARK_S)
+        }.joinToString("\n").trim()
+
+    /** Убираем только старую общую строку, причины учеников сохраняем. */
+    fun stripLegacy(note: String): String =
         note.lines().filterNot { it.trim().startsWith(MARK) }.joinToString("\n").trim()
 
-    /** Текст причины без метки ("" = причины нет). */
+    /** Текст причины для карточки: старая строка или сводка по ученикам. */
     fun reasonOf(note: String): String {
-        val line = note.lines().firstOrNull { it.trim().startsWith(MARK) } ?: return ""
-        return line.trim().removePrefix(MARK).trim()
+        val legacy = note.lines().firstOrNull { it.trim().startsWith(MARK) }
+        if (legacy != null) return legacy.trim().removePrefix(MARK).trim()
+        val list = misses(note)
+        if (list.isEmpty()) return ""
+        return list.joinToString("; ") {
+            it.title + if (it.excused) " (не списано)" else " (списано)"
+        }
     }
 
     fun hasReason(note: String): Boolean = reasonOf(note).isNotBlank()
 
+    // ================= ДИАЛОГ =================
+
     /**
      * Диалог выбора причины.
      * chargeAmount — сколько спишется, если причина неуважительная;
-     * onResult(причина, комментарий, invert) — invert = «исключение»,
-     * итоговое списание = reason.excused xor invert.
+     * allowClear/onClear — показать «Снять пропуск»;
+     * onResult(причина, комментарий, invert) — invert = «исключение».
+     * ВАЖНО: onResult остаётся последним параметром — старые вызовы с
+     * trailing-lambda продолжают компилироваться.
      */
     fun show(
         context: Context,
         subtitle: String,
         chargeAmount: Double,
         currentTitle: String = "",
+        allowClear: Boolean = false,
+        onClear: (() -> Unit)? = null,
         onResult: (Reason, String, Boolean) -> Unit
     ) {
         fun dp(v: Int) = UiKit.dp(context, v)
@@ -185,6 +281,16 @@ object MissReasons {
         rg.setOnCheckedChangeListener { _, _ -> refresh() }
         cbOverride.setOnCheckedChangeListener { _, _ -> refresh() }
         refresh()
+
+        if (allowClear && onClear != null) {
+            card.addView(UiKit.secondaryButton(context, "🧹 Снять пропуск") {
+                dialog.dismiss(); onClear()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            })
+        }
 
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

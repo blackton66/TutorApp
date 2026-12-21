@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Один участник занятия: имя, ЛИЧНАЯ стоимость и статус оплаты.
+ * Один участник занятия: имя, ЛИЧНАЯ стоимость, статус оплаты и пропуск.
  * Используется и в расписании, и в финансах — вид одинаковый.
  */
 data class LessonParticipant(
@@ -17,22 +17,27 @@ data class LessonParticipant(
     val name: String,
     val price: Double,
     val paid: Boolean,
-    val frozen: Boolean = false
+    val frozen: Boolean = false,
+    /** тарифицируется ли занятие лично для этого ученика */
+    val billable: Boolean = true,
+    /** подпись пропуска: «Пропуск: Проспал · списано» */
+    val missLabel: String = ""
 )
 
 /**
  * Строки «ученик + его цена + кнопка оплаты» внутри карточки занятия.
- * Контейнер лежит в КОРНЕ карточки, поэтому строки идут на всю ширину
- * и имена не обрезаются в «Гл…».
+ * Контейнер лежит в КОРНЕ карточки, поэтому строки идут на всю ширину.
+ * Долгий тап по строке — отметить/изменить причину пропуска этого ученика.
  */
 object LessonStudentRows {
 
     /**
      * container   — вертикальный контейнер в корне карточки;
      * showPay     — можно ли ставить оплату (отменённое/личное — нельзя);
-     * alwaysShow  — true: строка даже для одного ученика (финансы),
-     *               false: только для группы (расписание);
-     * showNames   — false: имя уже в заголовке карточки, в строке показываем подпись.
+     * alwaysShow  — true: строка даже для одного ученика,
+     *               false: только для группы;
+     * showNames   — false: имя уже в заголовке карточки;
+     * onMiss      — долгий тап по строке (причина пропуска ученика).
      */
     fun bind(
         container: LinearLayout,
@@ -40,6 +45,7 @@ object LessonStudentRows {
         showPay: Boolean,
         alwaysShow: Boolean,
         showNames: Boolean = true,
+        onMiss: ((LessonParticipant) -> Unit)? = null,
         onPay: (LessonParticipant) -> Unit
     ) {
         container.removeAllViews()
@@ -62,12 +68,18 @@ object LessonStudentRows {
             name.setTextColor(UiKit.textMain(ctx))
 
             val price = row.findViewById<TextView>(R.id.tvRowStudentPrice)
-            price.text = UiKit.money(p.price)
-            price.setTextColor(UiKit.textHint(ctx))
+            price.text = buildString {
+                append(UiKit.money(p.price))
+                if (p.missLabel.isNotBlank()) append(" · ").append(p.missLabel)
+            }
+            price.setTextColor(
+                if (p.missLabel.isNotBlank() && !p.billable) Color.parseColor(UiKit.GREEN)
+                else UiKit.textHint(ctx)
+            )
 
             val btn = row.findViewById<Button>(R.id.btnRowPay)
             val state = row.findViewById<TextView>(R.id.tvRowPayState)
-            if (showPay) {
+            if (showPay && p.billable) {
                 btn.visibility = View.VISIBLE
                 state.visibility = View.GONE
                 btn.text = if (p.paid) "ОПЛАЧЕНО" else "НЕ ОПЛАЧЕНО"
@@ -79,8 +91,20 @@ object LessonStudentRows {
             } else {
                 btn.visibility = View.GONE
                 state.visibility = View.VISIBLE
-                state.text = if (p.paid) "оплачено" else "не тарифицируется"
+                state.text = when {
+                    p.paid -> "оплачено"
+                    p.missLabel.isNotBlank() && !p.billable -> "не списано"
+                    else -> "не тарифицируется"
+                }
                 state.setTextColor(UiKit.textHint(ctx))
+            }
+
+            if (onMiss != null) {
+                row.isLongClickable = true
+                row.setOnLongClickListener { onMiss(p); true }
+            } else {
+                row.setOnLongClickListener(null)
+                row.isLongClickable = false
             }
 
             container.addView(row)
