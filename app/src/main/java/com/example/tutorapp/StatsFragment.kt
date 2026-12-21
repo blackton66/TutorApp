@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -164,6 +163,25 @@ class StatsFragment : Fragment() {
         return if (pos == 0) null else studentsCache.getOrNull(pos - 1)?.id
     }
 
+    // ==================== НАЧАЛО ЗАНЯТИЯ / ДОСТУП К ОПЛАТЕ ====================
+
+    private fun todayStr(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
+
+    private fun lessonStartMillis(l: LessonEntity): Long = try {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("${l.date} ${l.time}")?.time ?: 0L
+    } catch (e: Exception) {
+        0L
+    }
+
+    /** Оплата доступна с момента начала занятия. */
+    private fun lessonStarted(l: LessonEntity): Boolean =
+        System.currentTimeMillis() >= lessonStartMillis(l)
+
+    private fun payStartLabel(l: LessonEntity): String =
+        if (l.date == todayStr()) "Оплата откроется в ${l.time}"
+        else "Оплата откроется ${UiKit.humanDate(l.date)} в ${l.time}"
+
     private fun loadFinanceLessons() {
         lifecycleScope.launch {
             val lessons = db.lessonDao().getAllLessons().first()
@@ -180,13 +198,17 @@ class StatsFragment : Fragment() {
                 compareByDescending<LessonEntity> { it.date }.thenByDescending { it.time }
             )
 
-            // участники: имя + ЛИЧНАЯ цена + оплата + личный пропуск
-            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
+            // участники: имя + ЛИЧНАЯ цена + оплата + личный пропуск + доступ к оплате
+            val todayStr = todayStr()
             val paid = LessonPayments.paidMap(db, sorted)
             val parts = HashMap<Long, List<LessonParticipant>>()
             sorted.forEach { l ->
+                val started = lessonStarted(l)
                 parts[l.id] = l.getStudentIdList().mapNotNull { sid ->
                     val s = map[sid] ?: return@mapNotNull null
+                    val miss = MissReasons.missOf(l.note, sid)
+                    val excused = miss?.excused == true
+                    val allowed = l.status != 2 && !excused && !l.isPersonalEvent()
                     LessonParticipant(
                         studentId = sid,
                         name = s.fullName(),
@@ -194,7 +216,10 @@ class StatsFragment : Fragment() {
                         paid = paid.containsKey(LessonPayments.key(l.id, sid)),
                         frozen = s.isFrozen(todayStr),
                         billable = MissReasons.isBillableFor(l, sid),
-                        missLabel = MissReasons.labelFor(l.note, sid)
+                        missLabel = MissReasons.labelFor(l.note, sid),
+                        payAllowed = allowed,
+                        payEnabled = allowed && started,
+                        payHint = if (allowed && !started) payStartLabel(l) else ""
                     )
                 }
             }
@@ -216,8 +241,18 @@ class StatsFragment : Fragment() {
     /** Кнопка у ученика: оплатить/снять оплату за ЭТО занятие. Без диалогов. */
     private fun toggleFinancePay(l: LessonEntity, p: LessonParticipant) {
         lifecycleScope.launch {
-            if (l.status == 2 || l.isPersonalEvent() || !p.billable) {
-                Toast.makeText(context, "Это занятие не тарифицируется", Toast.LENGTH_SHORT).show()
+            if (l.isPersonalEvent() || l.status == 2) {
+                Toast.makeText(context, "Занятие отменено — оплата не нужна", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (!p.payAllowed) {
+                Toast.makeText(context,
+                    "${p.name}: пропуск по уважительной причине — не списывается",
+                    Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (!lessonStarted(l)) {
+                Toast.makeText(context, payStartLabel(l), Toast.LENGTH_LONG).show()
                 return@launch
             }
             val lesson = db.lessonDao().getById(l.id) ?: return@launch
@@ -289,9 +324,10 @@ class StatsFragment : Fragment() {
             SyncQueueManager.enqueueLesson(db, saved)
             BalanceCalculator.recalculate(db, student)
             TodayWidgetProvider.refreshAll(requireContext())
+            val own = PriceManager.lessonPriceForStudent(db, saved, student.id)
             Toast.makeText(context,
                 if (excused) "${student.fullName()}: пропуск, деньги не списаны"
-                else "${student.fullName()}: пропуск, списано ${UiKit.money(PriceManager.lessonPriceForStudent(db, saved, student.id))}",
+                else "${student.fullName()}: пропуск, списано ${UiKit.money(own)}",
                 Toast.LENGTH_LONG).show()
             loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
             UndoHelper.snackbar(requireActivity(), "Пропуск отмечен") {
@@ -618,8 +654,9 @@ class StatsFragment : Fragment() {
 
 /**
  * Список занятий в финансах — аккордеон для ВСЕХ занятий.
- * Свёрнуто: заголовок, дата, сумма, статус и краткая сводка оплаты.
+ * Свёрнуто: заголовок, дата, СТАТУС ТЕКСТОМ, сумма и краткая сводка.
  * Тап раскрывает строки учеников с кнопками оплаты.
+ * Тап по строке статуса или долгий тап по карточке — меню статусов.
  * Долгий тап по строке ученика — причина пропуска лично ему.
  */
 class FinanceLessonsAdapter(
@@ -639,7 +676,6 @@ class FinanceLessonsAdapter(
         val name: TextView = view.findViewById(R.id.tvStudentNameFinance)
         val time: TextView = view.findViewById(R.id.tvLessonTimeFinance)
         val amount: TextView = view.findViewById(R.id.tvLessonAmount)
-        val btn: Button = view.findViewById(R.id.btnLessonActionFinance)
         val chevron: TextView = view.findViewById(R.id.tvFinanceChevron)
         val groupHint: TextView = view.findViewById(R.id.tvFinanceGroupHint)
         val students: LinearLayout = view.findViewById(R.id.financeStudentsContainer)
@@ -664,41 +700,33 @@ class FinanceLessonsAdapter(
             else -> participants.first().fullName()
         }
 
-        val paidCount = parts.count { it.paid }
-        h.time.text = buildString {
-            append("${UiKit.humanDate(l.date)} · ${l.time} · ${l.durationMinutes} мин")
-            if (parts.isNotEmpty() && l.status != 2) append(" · оплачено $paidCount/${parts.size}")
-        }
+        h.time.text = "${UiKit.humanDate(l.date)} · ${l.time} · ${l.durationMinutes} мин"
 
         val price = if (l.priceAtDate > 0) l.priceAtDate
         else if (many) participants.sumOf { it.effectiveGroupPrice() }
         else participants.firstOrNull()?.pricePerLesson ?: 0.0
         h.amount.text = UiKit.money(price)
 
+        // СТАТУС — цветной строкой, кнопки-плашки больше нет
+        val paidCount = parts.count { it.paid }
+        val statusText: String
+        val statusColor: String
         when (l.status) {
-            1 -> {
-                h.btn.text = "ПРОВЕДЕНО"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.GREEN))
-                h.badge.visibility = View.GONE
-            }
-            2 -> {
-                h.btn.text = "ОТМЕНЕНО"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.RED))
-                h.badge.visibility = View.VISIBLE
-                h.badge.text = "Не тарифицируется"
-            }
-            3 -> {
-                h.btn.text = "ШТРАФ"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.ORANGE))
-                h.badge.visibility = View.VISIBLE
-                h.badge.text = "Пропуск · списано"
-            }
-            else -> {
-                h.btn.text = "ПЛАН"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.ORANGE))
-                h.badge.visibility = View.GONE
+            1 -> { statusText = "Проведено"; statusColor = UiKit.GREEN }
+            2 -> { statusText = "Отменено · не списывается"; statusColor = UiKit.RED }
+            3 -> { statusText = "Пропуск · списано"; statusColor = UiKit.ORANGE }
+            4 -> { statusText = "Личное событие"; statusColor = UiKit.GRAY }
+            else -> { statusText = "Запланировано"; statusColor = UiKit.ORANGE }
+        }
+        h.badge.visibility = View.VISIBLE
+        h.badge.text = buildString {
+            append(statusText)
+            if (parts.isNotEmpty() && l.status != 2 && l.status != 4) {
+                append(" · оплачено $paidCount/${parts.size}")
             }
         }
+        h.badge.setTextColor(Color.parseColor(statusColor))
+        h.badge.setOnClickListener { onClick(l) }
 
         h.chevron.visibility = if (collapsible) View.VISIBLE else View.GONE
         h.chevron.text = if (expanded) "▲" else "▼"
@@ -706,16 +734,15 @@ class FinanceLessonsAdapter(
 
         // сводка свёрнутого занятия
         if (collapsible && !expanded) {
-            val unpaid = parts.filter { !it.paid && it.billable }
+            val unpaid = parts.filter { !it.paid && it.payAllowed }
             val left = unpaid.sumOf { it.price }
             val missed = parts.count { it.missLabel.isNotBlank() }
             h.groupHint.visibility = View.VISIBLE
             h.groupHint.text = buildString {
                 if (many) append("👥 ${parts.size} ${peopleWord(parts.size)} · ")
-                append("оплачено $paidCount/${parts.size}")
-                if (l.status == 2) append(" · не тарифицируется")
-                else if (unpaid.isEmpty()) append(" · всё оплачено")
-                else append(" · к оплате ${UiKit.money(left)}")
+                if (l.status == 2) append("не списывается")
+                else if (unpaid.isEmpty()) append("всё оплачено")
+                else append("к оплате ${UiKit.money(left)}")
                 if (missed > 0) append(" · пропусков: $missed")
             }
             h.groupHint.setTextColor(
@@ -747,7 +774,6 @@ class FinanceLessonsAdapter(
         h.itemView.setOnClickListener { toggle() }
         h.header.setOnClickListener { toggle() }
         h.chevron.setOnClickListener { toggle() }
-        h.btn.setOnClickListener { onClick(l) }
         h.itemView.setOnLongClickListener { onClick(l); true }
     }
 

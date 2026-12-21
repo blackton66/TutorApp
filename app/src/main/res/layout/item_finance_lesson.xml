@@ -15,7 +15,7 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- ШАПКА ЗАНЯТИЯ: тап раскрывает/сворачивает состав группы -->
+        <!-- ШАПКА ЗАНЯТИЯ: тап раскрывает/сворачивает состав -->
         <LinearLayout
             android:id="@+id/financeHeaderRow"
             android:layout_width="match_parent"
@@ -50,14 +50,17 @@
                     android:textColor="@color/text_secondary"
                     android:layout_marginTop="3dp" />
 
+                <!-- СТАТУС ТЕКСТОМ: тап открывает меню статусов -->
                 <TextView
                     android:id="@+id/tvLessonBadge"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text=""
-                    android:textSize="12sp"
-                    android:textColor="@color/status_danger_text"
-                    android:visibility="gone"
+                    android:text="Запланировано"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/status_warn_text"
+                    android:paddingTop="3dp"
+                    android:paddingBottom="3dp"
                     android:layout_marginTop="2dp" />
             </LinearLayout>
 
@@ -72,34 +75,20 @@
                 android:textColor="@color/text_primary"
                 android:layout_marginStart="8dp" />
 
-            <Button
-                android:id="@+id/btnLessonActionFinance"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:minWidth="86dp"
-                android:text="ПЛАН"
-                android:textSize="11sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#EF8C00"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:paddingHorizontal="8dp"
-                android:layout_marginStart="8dp" />
-
             <TextView
                 android:id="@+id/tvFinanceChevron"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:minWidth="22dp"
+                android:minWidth="24dp"
                 android:gravity="center"
                 android:text="▼"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textColor="@color/text_secondary"
                 android:visibility="gone"
                 android:layout_marginStart="6dp" />
         </LinearLayout>
 
-        <!-- СВОДКА СВЁРНУТОЙ ГРУППЫ -->
+        <!-- СВОДКА СВЁРНУТОГО ЗАНЯТИЯ -->
         <TextView
             android:id="@+id/tvFinanceGroupHint"
             android:layout_width="match_parent"
@@ -108,7 +97,7 @@
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:visibility="gone"
-            android:layout_marginTop="6dp" />
+            android:layout_marginTop="4dp" />
 
         <!-- УЧАСТНИКИ: имя + личная цена + кнопка оплаты -->
         <LinearLayout

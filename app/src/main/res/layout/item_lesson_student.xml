@@ -38,6 +38,18 @@
             android:ellipsize="end"
             android:textColor="@color/text_secondary"
             android:layout_marginTop="1dp" />
+
+        <TextView
+            android:id="@+id/tvRowPayHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="11sp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone"
+            android:layout_marginTop="1dp" />
     </LinearLayout>
 
     <Button
@@ -59,8 +71,10 @@
         android:id="@+id/tvRowPayState"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="не тарифицируется"
+        android:text=""
         android:textSize="11sp"
+        android:maxLines="2"
+        android:gravity="end"
         android:textColor="@color/text_secondary"
         android:visibility="gone"
         android:layout_marginStart="8dp" />

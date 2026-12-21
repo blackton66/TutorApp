@@ -13,7 +13,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -331,6 +330,22 @@ class ScheduleFragment : Fragment() {
         }
     }
 
+    // ==================== НАЧАЛО ЗАНЯТИЯ / ДОСТУП К ОПЛАТЕ ====================
+
+    private fun lessonStartMillis(l: LessonEntity): Long = try {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("${l.date} ${l.time}")?.time ?: 0L
+    } catch (e: Exception) {
+        0L
+    }
+
+    /** Оплата доступна с момента начала занятия. */
+    private fun lessonStarted(l: LessonEntity): Boolean =
+        System.currentTimeMillis() >= lessonStartMillis(l)
+
+    private fun payStartLabel(l: LessonEntity): String =
+        if (l.date == today()) "Оплата откроется в ${l.time}"
+        else "Оплата откроется ${UiKit.humanDate(l.date)} в ${l.time}"
+
     private suspend fun toViewItem(
         l: LessonEntity,
         paid: Map<String, PaymentEntity>
@@ -340,6 +355,7 @@ class ScheduleFragment : Fragment() {
         val names = students.map { it.fullName() }
         val frozen = students.any { it.isFrozen(today()) }
         val many = l.isGroup || ids.size > 1
+        val started = lessonStarted(l)
         val base = when {
             l.isPersonalEvent() -> "🔒 ${MissReasons.strip(l.note).ifBlank { "Личное событие" }}"
             !many -> names.firstOrNull() ?: "Ученик удалён"
@@ -350,6 +366,9 @@ class ScheduleFragment : Fragment() {
         val sub = if (many) "" else UiKit.money(lessonPrice(l))
         val participants = if (l.isPersonalEvent()) emptyList() else ids.map { sid ->
             val s = studentsMap[sid]
+            val miss = MissReasons.missOf(l.note, sid)
+            val excused = miss?.excused == true
+            val allowed = l.status != 2 && !excused
             LessonParticipant(
                 studentId = sid,
                 name = s?.fullName() ?: "Ученик удалён",
@@ -357,7 +376,10 @@ class ScheduleFragment : Fragment() {
                 paid = paid.containsKey(LessonPayments.key(l.id, sid)),
                 frozen = s?.isFrozen(today()) == true,
                 billable = MissReasons.isBillableFor(l, sid),
-                missLabel = MissReasons.labelFor(l.note, sid)
+                missLabel = MissReasons.labelFor(l.note, sid),
+                payAllowed = allowed,
+                payEnabled = allowed && started,
+                payHint = if (allowed && !started) payStartLabel(l) else ""
             )
         }
         // сводка причин: в группе — с именами, у соло — просто причина
@@ -549,8 +571,18 @@ class ScheduleFragment : Fragment() {
         lifecycleScope.launch {
             val lesson = db.lessonDao().getById(item.id) ?: return@launch
             val student = db.studentDao().getStudentById(p.studentId) ?: return@launch
-            if (lesson.status == 2 || lesson.isPersonalEvent() || !p.billable) {
-                Toast.makeText(context, "Это занятие не тарифицируется", Toast.LENGTH_SHORT).show()
+            if (lesson.isPersonalEvent() || lesson.status == 2) {
+                Toast.makeText(context, "Занятие отменено — оплата не нужна", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (!p.payAllowed) {
+                Toast.makeText(context,
+                    "${student.fullName()}: пропуск по уважительной причине — не списывается",
+                    Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (!lessonStarted(lesson)) {
+                Toast.makeText(context, payStartLabel(lesson), Toast.LENGTH_LONG).show()
                 return@launch
             }
             val nowPaid = LessonPayments.toggle(db, lesson, student)
@@ -1393,7 +1425,6 @@ class LessonsAdapterNew(
         val name: TextView = v.findViewById(R.id.tvStudentName)
         val status: TextView = v.findViewById(R.id.tvLessonStatus)
         val group: TextView = v.findViewById(R.id.tvGroupName)
-        val btn: Button = v.findViewById(R.id.btnLessonAction)
         val students: LinearLayout = v.findViewById(R.id.studentsContainer)
     }
 
@@ -1453,40 +1484,30 @@ class LessonsAdapterNew(
         h.root.setBackgroundColor(Color.TRANSPARENT)
         h.root.alpha = if (movingId != null && movingId != i.id) 0.5f else 1f
 
+        // статус — только текстом, кнопки-плашки больше нет
         when (i.status) {
             1 -> {
                 h.status.text = "Проведено"
                 h.status.setTextColor(Color.parseColor(UiKit.GREEN))
-                h.btn.text = "OK"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.GREEN))
             }
             2 -> {
                 h.status.text = if (i.cancelReason.isNotBlank()) "Пропуск · без списания" else "Отменено"
                 h.status.setTextColor(Color.parseColor(UiKit.RED))
-                h.btn.text = "X"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.RED))
             }
             3 -> {
                 h.status.text = "Пропуск · списано"
                 h.status.setTextColor(Color.parseColor(UiKit.ORANGE))
-                h.btn.text = "ШТРАФ"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiKit.ORANGE))
             }
             4 -> {
                 h.status.text = "Личное событие"
                 h.status.setTextColor(UiKit.textHint(ctx))
-                h.btn.text = "🔒"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(UiKit.textHint(ctx))
             }
             else -> {
                 h.status.text = if (movingId == i.id) "Перенос..." else "Запланировано"
                 h.status.setTextColor(Color.parseColor(UiKit.ORANGE))
-                h.btn.text = "ПЛАН"
-                h.btn.backgroundTintList = android.content.res.ColorStateList.valueOf(UiKit.accent(ctx))
             }
         }
         h.itemView.setOnClickListener { onClick(i) }
-        h.btn.setOnClickListener { onClick(i) }
         h.itemView.setOnLongClickListener { onLongClick(i); true }
     }
 
