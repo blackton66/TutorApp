@@ -55,6 +55,13 @@ class StatsFragment : Fragment() {
     private var barChart: BarChart? = null
     private var studentsCache: List<StudentEntity> = emptyList()
 
+    /**
+     * Раскрытые группы. Живёт во фрагменте, а не в адаптере:
+     * адаптер пересоздаётся после каждой оплаты, и раскрытие не должно сбрасываться.
+     */
+    private val expandedGroups = mutableSetOf<Long>()
+    private var lastFinanceFilter: Long? = null
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? =
         try { inflater.inflate(R.layout.fragment_stats, container, false) }
         catch (e: Exception) { TextView(requireContext()).apply { text = "Ошибка загрузки: ${e.message}" } }
@@ -190,7 +197,19 @@ class StatsFragment : Fragment() {
                 }
             }
 
-            recyclerFinanceLessons?.adapter = FinanceLessonsAdapter(sorted, map, parts,
+            // смена фильтра сбрасывает раскрытие; при выборе ученика группы
+            // раскрываем, чтобы его строка была видна сразу
+            if (filterId != lastFinanceFilter) {
+                expandedGroups.clear()
+                if (filterId != null) {
+                    sorted.forEach { l ->
+                        if (l.isGroup || l.getStudentIdList().size > 1) expandedGroups.add(l.id)
+                    }
+                }
+                lastFinanceFilter = filterId
+            }
+
+            recyclerFinanceLessons?.adapter = FinanceLessonsAdapter(sorted, map, parts, expandedGroups,
                 onTogglePay = { l, p -> toggleFinancePay(l, p) }) { showFinanceLessonMenu(it, map) }
         }
     }
@@ -502,20 +521,30 @@ class StatsFragment : Fragment() {
 
 // ==================== АДАПТЕРЫ ====================
 
+/**
+ * Список занятий в финансах.
+ * Группы — аккордеон: свёрнуты по умолчанию, тап по шапке раскрывает состав.
+ * Индивидуальные занятия остаются плоскими (одна строка с кнопкой оплаты).
+ */
 class FinanceLessonsAdapter(
     private val lessons: List<LessonEntity>,
     private val studentMap: Map<Long, StudentEntity>,
     private val participantsMap: Map<Long, List<LessonParticipant>> = emptyMap(),
+    /** общее состояние раскрытия — принадлежит фрагменту, переживает пересоздание адаптера */
+    private val expandedIds: MutableSet<Long> = mutableSetOf(),
     private val onTogglePay: (LessonEntity, LessonParticipant) -> Unit = { _, _ -> },
     private val onClick: (LessonEntity) -> Unit
 ) : RecyclerView.Adapter<FinanceLessonsAdapter.ViewHolder>() {
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val header: LinearLayout = view.findViewById(R.id.financeHeaderRow)
         val badge: TextView = view.findViewById(R.id.tvLessonBadge)
         val name: TextView = view.findViewById(R.id.tvStudentNameFinance)
         val time: TextView = view.findViewById(R.id.tvLessonTimeFinance)
         val amount: TextView = view.findViewById(R.id.tvLessonAmount)
         val btn: Button = view.findViewById(R.id.btnLessonActionFinance)
+        val chevron: TextView = view.findViewById(R.id.tvFinanceChevron)
+        val groupHint: TextView = view.findViewById(R.id.tvFinanceGroupHint)
         val students: LinearLayout = view.findViewById(R.id.financeStudentsContainer)
     }
 
@@ -524,9 +553,11 @@ class FinanceLessonsAdapter(
 
     override fun onBindViewHolder(h: ViewHolder, pos: Int) {
         val l = lessons[pos]
+        val ctx = h.itemView.context
         val participants = l.getStudentIdList().mapNotNull { studentMap[it] }
         val parts = participantsMap[l.id].orEmpty()
         val many = l.isGroup || parts.size > 1
+        val expanded = many && l.id in expandedIds
 
         h.name.text = when {
             l.isPersonalEvent() -> "🔒 Личное событие"
@@ -571,18 +602,63 @@ class FinanceLessonsAdapter(
             }
         }
 
-        // каждый ученик — отдельной строкой: имя, личная цена, кнопка оплаты
+        // шеврон только у групп
+        h.chevron.visibility = if (many) View.VISIBLE else View.GONE
+        h.chevron.text = if (expanded) "▲" else "▼"
+        h.chevron.setTextColor(UiKit.textHint(ctx))
+
+        // сводка свёрнутой группы: сколько народу и сколько осталось оплатить
+        if (many && !expanded) {
+            val unpaid = parts.filter { !it.paid }
+            val left = unpaid.sumOf { it.price }
+            h.groupHint.visibility = View.VISIBLE
+            h.groupHint.text = buildString {
+                append("👥 ${parts.size} ${peopleWord(parts.size)} · оплачено $paidCount/${parts.size}")
+                if (l.status == 2) append(" · не тарифицируется")
+                else if (unpaid.isEmpty()) append(" · всё оплачено")
+                else append(" · к оплате ${UiKit.money(left)}")
+            }
+            h.groupHint.setTextColor(
+                if (l.status != 2 && unpaid.isEmpty()) Color.parseColor(UiKit.GREEN)
+                else UiKit.textHint(ctx)
+            )
+        } else h.groupHint.visibility = View.GONE
+
+        // строки участников: у свёрнутой группы не инфлейтим вообще
         LessonStudentRows.bind(
             container = h.students,
-            participants = parts,
+            participants = if (!many || expanded) parts else emptyList(),
             showPay = l.status != 2 && !l.isPersonalEvent(),
             alwaysShow = true,
             showNames = many,
             onPay = { p -> onTogglePay(l, p) }
         )
 
-        h.itemView.setOnClickListener { onClick(l) }
+        // тап по карточке/шапке: группа — раскрыть/свернуть, соло — меню статусов
+        val toggle = {
+            val now = h.bindingAdapterPosition
+            if (many) {
+                if (now != RecyclerView.NO_POSITION) {
+                    if (!expandedIds.add(l.id)) expandedIds.remove(l.id)
+                    notifyItemChanged(now)
+                }
+            } else onClick(l)
+        }
+        h.itemView.setOnClickListener { toggle() }
+        h.header.setOnClickListener { toggle() }
+        h.chevron.setOnClickListener { toggle() }
         h.btn.setOnClickListener { onClick(l) }
+        h.itemView.setOnLongClickListener { onClick(l); true }
+    }
+
+    private fun peopleWord(n: Int): String {
+        val d = n % 10
+        val h = n % 100
+        return when {
+            d == 1 && h != 11 -> "ученик"
+            d in 2..4 && (h < 12 || h > 14) -> "ученика"
+            else -> "учеников"
+        }
     }
 
     override fun getItemCount() = lessons.size

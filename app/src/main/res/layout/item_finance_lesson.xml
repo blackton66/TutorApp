@@ -15,12 +15,14 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- ШАПКА ЗАНЯТИЯ -->
+        <!-- ШАПКА ЗАНЯТИЯ: тап раскрывает/сворачивает состав группы -->
         <LinearLayout
+            android:id="@+id/financeHeaderRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -83,7 +85,30 @@
                 android:insetBottom="0dp"
                 android:paddingHorizontal="8dp"
                 android:layout_marginStart="8dp" />
+
+            <TextView
+                android:id="@+id/tvFinanceChevron"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="22dp"
+                android:gravity="center"
+                android:text="▼"
+                android:textSize="14sp"
+                android:textColor="@color/text_secondary"
+                android:visibility="gone"
+                android:layout_marginStart="6dp" />
         </LinearLayout>
+
+        <!-- СВОДКА СВЁРНУТОЙ ГРУППЫ -->
+        <TextView
+            android:id="@+id/tvFinanceGroupHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone"
+            android:layout_marginTop="6dp" />
 
         <!-- УЧАСТНИКИ: имя + личная цена + кнопка оплаты -->
         <LinearLayout
