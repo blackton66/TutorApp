@@ -2,6 +2,7 @@ package com.example.tutorapp
 
 import android.graphics.Color
 import android.os.Bundle
+import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -54,12 +55,15 @@ class StatsFragment : Fragment() {
     private var barChart: BarChart? = null
     private var studentsCache: List<StudentEntity> = emptyList()
 
+    /** живой поиск по ученикам во вкладке «Занятия» */
+    private var financeQuery = ""
+    private var lastFinanceQuery: String? = null
+
     /**
      * Раскрытые занятия. Живёт во фрагменте, а не в адаптере:
      * адаптер пересоздаётся после каждой оплаты, раскрытие не должно сбрасываться.
      */
     private val expandedGroups = mutableSetOf<Long>()
-    private var lastFinanceFilter: Long? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? =
         try { inflater.inflate(R.layout.fragment_stats, container, false) }
@@ -88,6 +92,10 @@ class StatsFragment : Fragment() {
         recyclerFinanceLessons?.layoutManager = LinearLayoutManager(context)
         recyclerBalanceStudents?.layoutManager = LinearLayoutManager(context)
 
+        // системный спиннер-фильтр больше не нужен: вместо него живой поиск
+        spinnerStudentFilter?.visibility = View.GONE
+        attachFinanceSearch(view)
+
         tabLayout?.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab?) { switchScreen(tab?.position ?: 0) }
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
@@ -107,6 +115,27 @@ class StatsFragment : Fragment() {
         })
 
         fabTopUp?.setOnClickListener { pickStudentForTopUp() }
+    }
+
+    /** Поле поиска ученика сверху списка занятий. Печатаете — список сужается. */
+    private fun attachFinanceSearch(view: View) {
+        val ctx = requireContext()
+        val host = screenLessons ?: return
+        val (row, input, _) = UiKit.fieldRow(
+            ctx, android.R.drawable.ic_menu_search,
+            "Поиск ученика: имя или родитель", InputType.TYPE_CLASS_TEXT
+        )
+        (row.layoutParams as? LinearLayout.LayoutParams)?.topMargin = UiKit.dp(ctx, 2)
+        (row.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = UiKit.dp(ctx, 10)
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {
+                financeQuery = s?.toString().orEmpty()
+                loadFinanceLessons()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        host.addView(row, 0)
     }
 
     override fun onResume() {
@@ -133,14 +162,9 @@ class StatsFragment : Fragment() {
     private suspend fun setupSpinners() {
         studentsCache = db.studentDao().getAllStudents().first().filter { !it.isDeleted }
         val names = listOf("Все ученики") + studentsCache.map { it.fullName() }
-        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, names)
+        // спиннер занятий скрыт, адаптор ему не нужен; статистика использует свой
+        spinnerStatsStudentFilter?.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, names)
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        spinnerStudentFilter?.adapter = adapter
-        spinnerStatsStudentFilter?.adapter = adapter
-        spinnerStudentFilter?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { loadFinanceLessons() }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
         spinnerStatsStudentFilter?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { loadStatsScreen() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -192,8 +216,15 @@ class StatsFragment : Fragment() {
                 val ids = l.getStudentIdList()
                 ids.isNotEmpty() && ids.any { map.containsKey(it) }
             }
-            val filterId = selectedStudentId(spinnerStudentFilter)
-            val filtered = if (filterId == null) alive else alive.filter { filterId in it.getStudentIdList() }
+
+            // живой поиск: занятия, где есть участник, подходящий под запрос
+            val q = financeQuery.trim().lowercase()
+            val filtered = if (q.isBlank()) alive else alive.filter { l ->
+                l.getStudentIdList().any { sid ->
+                    val s = map[sid] ?: return@any false
+                    s.fullName().lowercase().contains(q) || s.parentName.lowercase().contains(q)
+                }
+            }
             val sorted = filtered.sortedWith(
                 compareByDescending<LessonEntity> { it.date }.thenByDescending { it.time }
             )
@@ -224,12 +255,11 @@ class StatsFragment : Fragment() {
                 }
             }
 
-            // смена фильтра сбрасывает раскрытие; при выборе ученика
-            // раскрываем его занятия, чтобы строка была видна сразу
-            if (filterId != lastFinanceFilter) {
+            // смена запроса сбрасывает раскрытие; при поиске раскрываем всё найденное
+            if (q != lastFinanceQuery) {
                 expandedGroups.clear()
-                if (filterId != null) sorted.forEach { l -> expandedGroups.add(l.id) }
-                lastFinanceFilter = filterId
+                if (q.isNotBlank()) sorted.forEach { l -> expandedGroups.add(l.id) }
+                lastFinanceQuery = q
             }
 
             recyclerFinanceLessons?.adapter = FinanceLessonsAdapter(sorted, map, parts, expandedGroups,
