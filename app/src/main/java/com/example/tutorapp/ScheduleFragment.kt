@@ -19,6 +19,7 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.cardview.widget.CardView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -83,6 +84,9 @@ class ScheduleFragment : Fragment() {
     private var studentsMap = mapOf<Long, StudentEntity>()
     private var movingLessonId: Long? = null
     private var rendering = false
+
+    /** Пока активен режим переноса, «Назад» отменяет перенос, а не закрывает экран. */
+    private var moveBackCallback: OnBackPressedCallback? = null
 
     private val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
@@ -166,8 +170,10 @@ class ScheduleFragment : Fragment() {
             monthCursor.add(Calendar.MONTH, 1); renderMonth()
         }
 
-        // долгий тап по дате — вернуться к сегодня
+        // долгий тап по дате — вернуться к сегодня;
+        // в режиме переноса обычный тап по дате ОТМЕНЯЕТ перенос
         tvDateTitle.setOnLongClickListener { selectDate(today()); true }
+        tvDateTitle.setOnClickListener { if (movingLessonId != null) cancelMove() }
 
         fabAdd.setOnClickListener { openEditor(-1L) }
         parentFragmentManager.setFragmentResultListener(
@@ -180,6 +186,12 @@ class ScheduleFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         reload()
+    }
+
+    override fun onDestroyView() {
+        moveBackCallback?.remove()
+        moveBackCallback = null
+        super.onDestroyView()
     }
 
     private fun setMondayOfWeek(target: Calendar, source: Calendar) {
@@ -262,7 +274,6 @@ class ScheduleFragment : Fragment() {
     /**
      * Занятие из расписания по окончании считается проведённым.
      * Исключения оформляются через «Пропуск (причина)»: уважительная — не списывается.
-     * Ручная кнопка «Провести занятие» больше не нужна.
      */
     private suspend fun conductFinished() {
         val now = System.currentTimeMillis()
@@ -513,15 +524,37 @@ class ScheduleFragment : Fragment() {
         renderMonth(); renderLessons()
     }
 
+    // ==================== РЕЖИМ ПЕРЕНОСА: вход и выход ====================
+
     private fun startMove(item: LessonViewItem) {
+        // повторный долгий тап по тому же занятию отменяет перенос
+        if (movingLessonId == item.id) { cancelMove(); return }
         movingLessonId = item.id
-        Toast.makeText(context, "Выберите день для переноса", Toast.LENGTH_LONG).show()
+        enterMoveMode("Выберите день для переноса")
+    }
+
+    private fun enterMoveMode(message: String) {
+        Toast.makeText(context, "$message · «Назад» или тап по дате — отмена", Toast.LENGTH_LONG).show()
         tabLayout.getTabAt(0)?.select()
+        registerMoveBack()
         buildDayStrip(); renderMonth(); renderLessons()
     }
 
+    private fun registerMoveBack() {
+        moveBackCallback?.remove()
+        val cb = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { cancelMove() }
+        }
+        moveBackCallback = cb
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, cb)
+    }
+
     private fun cancelMove() {
+        if (movingLessonId == null) return
         movingLessonId = null
+        moveBackCallback?.remove()
+        moveBackCallback = null
+        Toast.makeText(context, "Перенос отменён", Toast.LENGTH_SHORT).show()
         buildDayStrip(); renderMonth(); renderLessons(); renderWeek()
     }
 
@@ -529,7 +562,7 @@ class ScheduleFragment : Fragment() {
         lifecycleScope.launch {
             val l = db.lessonDao().getById(lessonId) ?: run { cancelMove(); return@launch }
             if (l.date == newDate) {
-                Toast.makeText(context, "Это тот же день", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Это тот же день — перенос отменён", Toast.LENGTH_SHORT).show()
                 cancelMove(); return@launch
             }
             val names = l.getStudentIdList().mapNotNull { studentsMap[it]?.fullName() }.joinToString(", ")
@@ -553,6 +586,7 @@ class ScheduleFragment : Fragment() {
                         SyncQueueManager.enqueueLesson(db, moved)
                         NotificationHelper.clearNotified(requireContext(), l.id)
                         movingLessonId = null
+                        moveBackCallback?.remove(); moveBackCallback = null
                         selectedDate = newDate
                         TodayWidgetProvider.refreshAll(requireContext())
                         reload()
@@ -630,9 +664,13 @@ class ScheduleFragment : Fragment() {
             val p = date.split("-")
             val cal = Calendar.getInstance().apply { set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt()) }
             val human = "${p[2]}.${p[1]}.${p[0]}, ${SimpleDateFormat("EEEE", Locale("ru")).format(cal.time)}"
-            tvDateTitle.text = if (moving != null) "Выберите день для переноса" else human
+            tvDateTitle.text = if (moving != null)
+                "✋ Перенос: выберите день · тап сюда — отменить" else human
+            tvDateTitle.setTextColor(
+                if (moving != null) Color.parseColor(UiKit.ORANGE) else UiKit.textMain(requireContext())
+            )
             tvCalendarDayTitle.text = when {
-                moving != null -> "Нажмите на день, куда перенести занятие"
+                moving != null -> "Перенос: нажмите на день · «Назад» или тап по дате сверху — отмена"
                 items.isEmpty() -> "$human — занятий нет"
                 else -> "$human · занятий: ${items.size}"
             }
@@ -680,6 +718,8 @@ class ScheduleFragment : Fragment() {
 
     private fun showLessonMenu(item: LessonViewItem) {
         if (movingLessonId != null) {
+            // тап по переносимому занятию отменяет перенос вместо ругани
+            if (movingLessonId == item.id) { cancelMove(); return }
             Toast.makeText(context, "Сначала завершите или отмените перенос", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1409,28 +1449,28 @@ class MonthGridAdapter(
                 setTextColor(UiKit.textHint(ctx))
             })
         }
-        when {
-            c.isSelected && !moveMode -> {
-                h.box.setBackgroundResource(R.drawable.bg_month_selected)
-                h.num.setTextColor(Color.WHITE)
-                h.num.setTypeface(null, Typeface.BOLD)
-            }
-            c.isToday -> {
-                h.box.setBackgroundResource(R.drawable.bg_month_today)
-                h.num.setTextColor(UiKit.accent(ctx))
-                h.num.setTypeface(null, Typeface.BOLD)
-            }
-            else -> {
-                h.box.background = null
-                h.num.setTextColor(UiKit.textMain(ctx))
-                h.num.setTypeface(null, if (moveMode) Typeface.BOLD else Typeface.NORMAL)
-            }
+    when {
+        c.isSelected && !moveMode -> {
+            h.box.setBackgroundResource(R.drawable.bg_month_selected)
+            h.num.setTextColor(Color.WHITE)
+            h.num.setTypeface(null, Typeface.BOLD)
         }
-        h.itemView.isClickable = true
-        h.itemView.setOnClickListener { onClick(c) }
+        c.isToday -> {
+            h.box.setBackgroundResource(R.drawable.bg_month_today)
+            h.num.setTextColor(UiKit.accent(ctx))
+            h.num.setTypeface(null, Typeface.BOLD)
+        }
+        else -> {
+            h.box.background = null
+            h.num.setTextColor(UiKit.textMain(ctx))
+            h.num.setTypeface(null, if (moveMode) Typeface.BOLD else Typeface.NORMAL)
+        }
     }
+    h.itemView.isClickable = true
+    h.itemView.setOnClickListener { onClick(c) }
+}
 
-    override fun getItemCount() = cells.size
+override fun getItemCount() = cells.size
 }
 
 class LessonsAdapterNew(
