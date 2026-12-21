@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/studentRowRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="10dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="7dp"
+    android:paddingBottom="7dp"
+    android:layout_marginTop="6dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvRowStudentName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ученик"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:maxLines="2"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/tvRowStudentPrice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="500 ₽"
+            android:textSize="12sp"
+            android:singleLine="true"
+            android:textColor="@color/text_secondary"
+            android:layout_marginTop="1dp" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/btnRowPay"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:minWidth="92dp"
+        android:text="НЕ ОПЛАЧЕНО"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        android:textColor="#FFFFFF"
+        android:backgroundTint="#EF8C00"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:paddingHorizontal="6dp"
+        android:layout_marginStart="8dp" />
+
+    <TextView
+        android:id="@+id/tvRowPayState"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="не тарифицируется"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary"
+        android:visibility="gone"
+        android:layout_marginStart="8dp" />
+</LinearLayout>

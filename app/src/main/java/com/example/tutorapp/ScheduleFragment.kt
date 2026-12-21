@@ -2,15 +2,21 @@ package com.example.tutorapp
 
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.app.Dialog
+import android.content.Context
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -43,7 +49,9 @@ data class MonthCell(
 data class LessonViewItem(
     val id: Long, val time: String, val title: String, val subtitle: String,
     val status: Int, val isGroup: Boolean, val duration: Int,
-    val studentIds: List<Long>, val priceTotal: Double
+    val studentIds: List<Long>, val priceTotal: Double,
+    /** участники с личной ценой и статусом оплаты — для построчного показа */
+    val participants: List<LessonParticipant> = emptyList()
 )
 
 class ScheduleFragment : Fragment() {
@@ -310,31 +318,47 @@ class ScheduleFragment : Fragment() {
     private fun openLessonMenuById(id: Long) {
         lifecycleScope.launch {
             val l = db.lessonDao().getById(id) ?: return@launch
-            showLessonMenu(toViewItem(l))
+            showLessonMenu(toViewItem(l, LessonPayments.paidMap(db, listOf(l))))
         }
     }
 
     private fun startMoveById(id: Long) {
         lifecycleScope.launch {
             val l = db.lessonDao().getById(id) ?: return@launch
-            startMove(toViewItem(l))
+            startMove(toViewItem(l, LessonPayments.paidMap(db, listOf(l))))
         }
     }
 
-    private fun toViewItem(l: LessonEntity): LessonViewItem {
+    private suspend fun toViewItem(
+        l: LessonEntity,
+        paid: Map<String, PaymentEntity>
+    ): LessonViewItem {
         val ids = l.getStudentIdList()
-        val names = ids.mapNotNull { studentsMap[it]?.fullName() }
-        val frozen = ids.mapNotNull { studentsMap[it] }.any { it.isFrozen(today()) }
+        val students = ids.mapNotNull { studentsMap[it] }
+        val names = students.map { it.fullName() }
+        val frozen = students.any { it.isFrozen(today()) }
+        val many = l.isGroup || ids.size > 1
         val base = when {
             l.isPersonalEvent() -> "🔒 ${l.note.ifBlank { "Личное событие" }}"
-            !l.isGroup -> names.firstOrNull() ?: "Ученик удалён"
+            !many -> names.firstOrNull() ?: "Ученик удалён"
             !l.groupName.isNullOrBlank() -> l.groupName!!
-            else -> "Групповое занятие"
+            else -> "Группа (${ids.size})"
         }
-        val sub = if (l.isGroup) names.joinToString(", ") else UiKit.money(lessonPrice(l))
+        // имена группы больше не склеиваем в одну строку — они идут построчно ниже
+        val sub = if (many) "" else UiKit.money(lessonPrice(l))
+        val participants = if (l.isPersonalEvent()) emptyList() else ids.map { sid ->
+            val s = studentsMap[sid]
+            LessonParticipant(
+                studentId = sid,
+                name = s?.fullName() ?: "Ученик удалён",
+                price = PriceManager.lessonPriceForStudent(db, l, sid),
+                paid = paid.containsKey(LessonPayments.key(l.id, sid)),
+                frozen = s?.isFrozen(today()) == true
+            )
+        }
         return LessonViewItem(
             l.id, l.time, if (frozen) "$base ❄️" else base,
-            sub, l.status, l.isGroup, l.durationMinutes, ids, lessonPrice(l)
+            sub, l.status, many, l.durationMinutes, ids, lessonPrice(l), participants
         )
     }
 
@@ -466,32 +490,66 @@ class ScheduleFragment : Fragment() {
         }
     }
 
-    /** Цена для отображения: зафиксированная, иначе текущая ставка ученика. */
+    /** Цена занятия ЦЕЛИКОМ для отображения: зафиксированная, иначе по ставкам. */
     private fun lessonPrice(l: LessonEntity): Double {
         if (l.priceAtDate > 0) return l.priceAtDate
         val participants = l.getStudentIdList().mapNotNull { studentsMap[it] }
-        return if (l.isGroup) participants.sumOf { it.effectiveGroupPrice() }
+        return if (l.isGroup || participants.size > 1) participants.sumOf { it.effectiveGroupPrice() }
         else participants.firstOrNull()?.pricePerLesson ?: 0.0
     }
 
     private fun renderLessons() {
-        val items = lessonsMap[selectedDate].orEmpty()
-            .filter { !it.isDeleted }
-            .sortedBy { it.time }.map { toViewItem(it) }
+        val date = selectedDate
         val moving = movingLessonId
-        recyclerLessons.adapter = LessonsAdapterNew(items, moving,
-            onClick = { showLessonMenu(it) }, onLongClick = { startMove(it) })
-        recyclerCalendarLessons.adapter = LessonsAdapterNew(items, moving,
-            onClick = { showLessonMenu(it) }, onLongClick = { startMove(it) })
+        lifecycleScope.launch {
+            if (!isAdded) return@launch
+            val dayLessons = lessonsMap[date].orEmpty().filter { !it.isDeleted }.sortedBy { it.time }
+            val paid = LessonPayments.paidMap(db, dayLessons)
+            val items = dayLessons.map { toViewItem(it, paid) }
 
-        val p = selectedDate.split("-")
-        val cal = Calendar.getInstance().apply { set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt()) }
-        val human = "${p[2]}.${p[1]}.${p[0]}, ${SimpleDateFormat("EEEE", Locale("ru")).format(cal.time)}"
-        tvDateTitle.text = if (moving != null) "Выберите день для переноса" else human
-        tvCalendarDayTitle.text = when {
-            moving != null -> "Нажмите на день, куда перенести занятие"
-            items.isEmpty() -> "$human — занятий нет"
-            else -> "$human · занятий: ${items.size}"
+            recyclerLessons.adapter = LessonsAdapterNew(items, moving,
+                onClick = { showLessonMenu(it) }, onLongClick = { startMove(it) },
+                onPayStudent = { item, p -> toggleStudentPayment(item, p) })
+            recyclerCalendarLessons.adapter = LessonsAdapterNew(items, moving,
+                onClick = { showLessonMenu(it) }, onLongClick = { startMove(it) },
+                onPayStudent = { item, p -> toggleStudentPayment(item, p) })
+
+            val p = date.split("-")
+            val cal = Calendar.getInstance().apply { set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt()) }
+            val human = "${p[2]}.${p[1]}.${p[0]}, ${SimpleDateFormat("EEEE", Locale("ru")).format(cal.time)}"
+            tvDateTitle.text = if (moving != null) "Выберите день для переноса" else human
+            tvCalendarDayTitle.text = when {
+                moving != null -> "Нажмите на день, куда перенести занятие"
+                items.isEmpty() -> "$human — занятий нет"
+                else -> "$human · занятий: ${items.size}"
+            }
+        }
+    }
+
+    /** Кнопка у конкретного ученика: отметить/снять оплату за ЭТО занятие. */
+    private fun toggleStudentPayment(item: LessonViewItem, p: LessonParticipant) {
+        lifecycleScope.launch {
+            val lesson = db.lessonDao().getById(item.id) ?: return@launch
+            val student = db.studentDao().getStudentById(p.studentId) ?: return@launch
+            if (lesson.status == 2 || lesson.isPersonalEvent()) {
+                Toast.makeText(context, "Это занятие не тарифицируется", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val nowPaid = LessonPayments.toggle(db, lesson, student)
+            TodayWidgetProvider.refreshAll(requireContext())
+            reload()
+            Toast.makeText(context,
+                if (nowPaid) "${student.fullName()}: оплачено ${UiKit.money(p.price)}"
+                else "${student.fullName()}: оплата снята",
+                Toast.LENGTH_SHORT).show()
+            UndoHelper.snackbar(requireActivity(),
+                if (nowPaid) "Оплата записана" else "Оплата снята") {
+                lifecycleScope.launch {
+                    LessonPayments.toggle(db, lesson, student)
+                    TodayWidgetProvider.refreshAll(requireContext())
+                    reload()
+                }
+            }
         }
     }
 
@@ -500,14 +558,18 @@ class ScheduleFragment : Fragment() {
             Toast.makeText(context, "Сначала завершите или отмените перенос", Toast.LENGTH_SHORT).show()
             return
         }
+        val many = item.isGroup || item.studentIds.size > 1
         val actions = mutableListOf<StudentMenuPopup.Item>()
         actions.add(StudentMenuPopup.Item("Провести занятие", android.R.drawable.ic_menu_agenda) { markConducted(item) })
         actions.add(StudentMenuPopup.Item("Редактировать", android.R.drawable.ic_menu_edit) { openEditor(item.id) })
         actions.add(StudentMenuPopup.Item("Перенести на другой день", android.R.drawable.ic_menu_directions) { startMove(item) })
-        if (item.isGroup) {
-            actions.add(StudentMenuPopup.Item("Изменить состав группы", android.R.drawable.ic_menu_myplaces) { editGroupMembers(item) })
+
+        if (item.status != 4 && item.studentIds.isNotEmpty()) {
+            actions.add(StudentMenuPopup.Item("Состав занятия (ученики)", android.R.drawable.ic_menu_myplaces) { editGroupMembers(item) })
+        }
+        if (many) {
             actions.add(StudentMenuPopup.Item("Оплатить всем участникам", android.R.drawable.ic_input_add) { payGroup(item) })
-        } else {
+        } else if (item.status != 4) {
             actions.add(StudentMenuPopup.Item("Пополнить баланс", android.R.drawable.ic_input_add) { paySingle(item) })
             val sid = item.studentIds.firstOrNull()
             if (sid != null && AppSettings.waitlistEnabled(requireContext())) {
@@ -690,50 +752,272 @@ class ScheduleFragment : Fragment() {
         }
     }
 
+    // ==================== СОСТАВ ЗАНЯТИЯ ====================
+
     private fun editGroupMembers(item: LessonViewItem) {
         lifecycleScope.launch {
-            val lesson = findLesson(item.id) ?: return@launch
-            val all = db.studentDao().getAllStudents().first().filter { !it.isDeleted && !it.isArchived }
-            if (all.isEmpty()) return@launch
-            val ids = all.map { it.id }
-            val labels = all.map { "${it.fullName()} · остаток ${it.remainingLessons()}" }.toTypedArray()
-            val current = lesson.getStudentIdList()
-            val checked = BooleanArray(ids.size) { ids[it] in current }
-            val chosen = current.toMutableSet()
-            AlertDialog.Builder(requireContext()).setTitle("Состав группы")
-                .setMultiChoiceItems(labels, checked) { _, w, on ->
-                    if (on) chosen.add(ids[w]) else chosen.remove(ids[w])
-                }
-                .setPositiveButton("Сохранить") { _, _ ->
-                    if (chosen.isEmpty()) {
-                        Toast.makeText(context, "Нужен хотя бы один ученик", Toast.LENGTH_SHORT).show()
-                        return@setPositiveButton
-                    }
-                    lifecycleScope.launch {
-                        val list = chosen.toList()
-                        val updated = lesson.copy(
-                            studentId = list.first(), studentIds = list.joinToString(","),
-                            isGroup = list.size > 1,
-                            groupName = if (list.size > 1) lesson.groupName else null,
-                            updatedAt = nowIso())
-                        db.lessonDao().updateLesson(updated)
-                        SyncQueueManager.enqueueLesson(db, updated)
-                        (current + list).distinct().forEach { sid ->
-                            db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
-                        }
-                        reload()
-                        UndoHelper.snackbar(requireActivity(), "Состав изменён") {
-                            lifecycleScope.launch {
-                                val back = lesson.copy(updatedAt = nowIso())
-                                db.lessonDao().updateLesson(back)
-                                SyncQueueManager.enqueueLesson(db, back)
-                                reload()
-                            }
-                        }
-                    }
-                }.setNegativeButton("Отмена", null).show()
+            val lesson = db.lessonDao().getById(item.id) ?: return@launch
+            val all = db.studentDao().getAllStudents().first()
+                .filter { !it.isDeleted && !it.isArchived }
+            if (all.isEmpty()) {
+                Toast.makeText(context, "Сначала добавьте учеников", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            showCompositionDialog(lesson, all)
         }
     }
+
+    private fun showCompositionDialog(lesson: LessonEntity, all: List<StudentEntity>) {
+        val ctx = requireContext()
+        fun dp(v: Int) = UiKit.dp(ctx, v)
+        val chosen = lesson.getStudentIdList().toMutableList()
+
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val card = UiKit.card(ctx)
+        card.addView(UiKit.screenTitle(ctx, "Состав занятия"))
+        card.addView(TextView(ctx).apply {
+            text = "${UiKit.humanDate(lesson.date)} · ${lesson.time} · ${lesson.durationMinutes} мин"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(UiKit.textHint(ctx))
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(listBox)
+
+        val hint = TextView(ctx).apply {
+            textSize = 12f
+            setTextColor(UiKit.textHint(ctx))
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        card.addView(hint)
+
+        card.addView(UiKit.secondaryButton(ctx, "➕ Добавить ученика") {
+            val ids = all.map { it.id }
+            val labels = all.map { s ->
+                (if (s.id in chosen) "✓ " else "") +
+                        "${s.fullName()} · ${UiKit.money(s.effectiveGroupPrice())}"
+            }.toTypedArray()
+            val checked = BooleanArray(ids.size) { ids[it] in chosen }
+            AlertDialog.Builder(ctx)
+                .setTitle("Кто занимается")
+                .setMultiChoiceItems(labels, checked) { _, w, on ->
+                    if (on) { if (ids[w] !in chosen) chosen.add(ids[w]) } else chosen.remove(ids[w])
+                }
+                .setPositiveButton("Готово") { _, _ -> compositionRows(ctx, listBox, hint, chosen, all) }
+                .setNegativeButton("Отмена", null).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        })
+
+        card.addView(View(ctx).apply {
+            setBackgroundColor(UiKit.divider(ctx))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+                .apply { topMargin = dp(14); bottomMargin = dp(10) }
+        })
+        card.addView(UiKit.sectionTitle(ctx, "Применить изменения к"))
+
+        val rg = RadioGroup(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val rbOne = RadioButton(ctx).apply {
+            id = View.generateViewId()
+            text = "Только этому занятию"
+            textSize = 15f
+            setTextColor(UiKit.textMain(ctx))
+            isChecked = true
+        }
+        val rbSame = RadioButton(ctx).apply {
+            id = View.generateViewId()
+            text = "Этому и всем будущим с таким же составом"
+            textSize = 15f
+            setTextColor(UiKit.textMain(ctx))
+        }
+        val rbSeries = RadioButton(ctx).apply {
+            id = View.generateViewId()
+            text = "Этому и всем будущим занятиям серии"
+            textSize = 15f
+            setTextColor(UiKit.textMain(ctx))
+        }
+        rg.addView(rbOne)
+        rg.addView(rbSame)
+        if (lesson.seriesId.isNotBlank()) rg.addView(rbSeries)
+        card.addView(rg)
+
+        card.addView(TextView(ctx).apply {
+            text = "Прошедшие проведённые занятия не меняются. У каждого ученика списывается его личная ставка."
+            textSize = 12f
+            setTextColor(UiKit.textHint(ctx))
+            setPadding(0, dp(8), 0, dp(6))
+        })
+
+        val buttons = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        buttons.addView(UiKit.secondaryButton(ctx, "Отмена") { dialog.dismiss() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(10) }
+        })
+        buttons.addView(UiKit.primaryButton(ctx, "Сохранить") {
+            if (chosen.isEmpty()) {
+                Toast.makeText(ctx, "Нужен хотя бы один ученик", Toast.LENGTH_SHORT).show()
+                return@primaryButton
+            }
+            val scope = when (rg.checkedRadioButtonId) {
+                rbSeries.id -> "SERIES"
+                rbSame.id -> "SAME"
+                else -> "ONE"
+            }
+            dialog.dismiss()
+            applyComposition(lesson, chosen.toList(), scope)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(buttons)
+
+        compositionRows(ctx, listBox, hint, chosen, all)
+
+        dialog.setContentView(ScrollView(ctx).apply { addView(card) })
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun compositionRows(
+        ctx: Context, box: LinearLayout, hint: TextView,
+        chosen: MutableList<Long>, all: List<StudentEntity>
+    ) {
+        fun dp(v: Int) = UiKit.dp(ctx, v)
+        val byId = all.associateBy { it.id }
+        box.removeAllViews()
+        chosen.forEachIndexed { index, sid ->
+            val s = byId[sid]
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiKit.roundedInt(UiKit.fieldBg(ctx), 12, ctx)
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) }
+            }
+            row.addView(TextView(ctx).apply {
+                text = s?.fullName() ?: "Ученик удалён"
+                textSize = 15f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(UiKit.textMain(ctx))
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(ctx).apply {
+                text = "Заменить"
+                textSize = 13f
+                setTextColor(UiKit.accent(ctx))
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener { replaceCompositionMember(ctx, box, hint, chosen, all, index) }
+            })
+            row.addView(TextView(ctx).apply {
+                text = "✕"
+                textSize = 17f
+                setTextColor(Color.parseColor(UiKit.RED))
+                setPadding(dp(10), dp(4), dp(6), dp(4))
+                setOnClickListener {
+                    chosen.removeAt(index)
+                    compositionRows(ctx, box, hint, chosen, all)
+                }
+            })
+            box.addView(row)
+        }
+        hint.text = when {
+            chosen.isEmpty() -> "Состав пуст — добавьте хотя бы одного ученика"
+            chosen.size == 1 -> "Индивидуальное занятие. Добавьте второго — станет группой."
+            else -> "Группа: ${chosen.size} чел. Каждый платит свою ставку."
+        }
+    }
+
+    private fun replaceCompositionMember(
+        ctx: Context, box: LinearLayout, hint: TextView,
+        chosen: MutableList<Long>, all: List<StudentEntity>, index: Int
+    ) {
+        val candidates = all.filter { it.id !in chosen }
+        if (candidates.isEmpty()) {
+            Toast.makeText(ctx, "Нет свободных учеников для замены", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("Кого поставить вместо")
+            .setItems(candidates.map { it.fullName() }.toTypedArray()) { _, w ->
+                chosen[index] = candidates[w].id
+                compositionRows(ctx, box, hint, chosen, all)
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun sameMembers(a: LessonEntity, b: LessonEntity): Boolean =
+        a.getStudentIdList().toSet() == b.getStudentIdList().toSet()
+
+    private fun applyComposition(lesson: LessonEntity, ids: List<Long>, scope: String) {
+        lifecycleScope.launch {
+            val targets = when (scope) {
+                "SERIES" -> db.lessonDao().getSeriesFrom(lesson.seriesId, lesson.date)
+                    .filter { it.id == lesson.id || it.status == 0 }
+                "SAME" -> db.lessonDao().getRange(lesson.date, shiftDate(lesson.date, 730))
+                    .filter { !it.isDeleted && (it.id == lesson.id || (it.status == 0 && sameMembers(it, lesson))) }
+                else -> listOf(lesson)
+            }
+            if (targets.isEmpty()) return@launch
+
+            val before = targets.map { it.copy() }
+            val stamp = nowIso()
+            val updated = targets.map { l ->
+                val draft = l.copy(
+                    studentId = ids.first(),
+                    studentIds = ids.joinToString(","),
+                    isGroup = ids.size > 1,
+                    groupName = if (ids.size > 1) l.groupName else null,
+                    groupPriceTotal = if (ids.size > 1) l.groupPriceTotal else 0.0,
+                    updatedAt = stamp
+                )
+                draft.copy(
+                    priceAtDate = if (draft.isPersonalEvent()) 0.0 else PriceManager.lessonTotal(db, draft)
+                )
+            }
+            db.lessonDao().insertLessons(updated)
+            updated.forEach { SyncQueueManager.enqueueLesson(db, it) }
+
+            val affected = (before.flatMap { it.getStudentIdList() } + ids).distinct()
+            affected.forEach { sid ->
+                db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
+            }
+            TodayWidgetProvider.refreshAll(requireContext())
+            reload()
+            Toast.makeText(context,
+                "Состав изменён · занятий: ${updated.size}", Toast.LENGTH_LONG).show()
+
+            UndoHelper.snackbar(requireActivity(), "Состав изменён") {
+                lifecycleScope.launch {
+                    val back = before.map { it.copy(updatedAt = nowIso()) }
+                    db.lessonDao().insertLessons(back)
+                    back.forEach { SyncQueueManager.enqueueLesson(db, it) }
+                    affected.forEach { sid ->
+                        db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
+                    }
+                    TodayWidgetProvider.refreshAll(requireContext())
+                    reload()
+                }
+            }
+        }
+    }
+
+    // ==================== ОПЛАТЫ ====================
 
     private fun payGroup(item: LessonViewItem) {
         lifecycleScope.launch {
@@ -993,7 +1277,8 @@ class LessonsAdapterNew(
     private val items: List<LessonViewItem>,
     private val movingId: Long?,
     private val onClick: (LessonViewItem) -> Unit,
-    private val onLongClick: (LessonViewItem) -> Unit
+    private val onLongClick: (LessonViewItem) -> Unit,
+    private val onPayStudent: (LessonViewItem, LessonParticipant) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<LessonsAdapterNew.VH>() {
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -1005,6 +1290,7 @@ class LessonsAdapterNew(
         val status: TextView = v.findViewById(R.id.tvLessonStatus)
         val group: TextView = v.findViewById(R.id.tvGroupName)
         val btn: Button = v.findViewById(R.id.btnLessonAction)
+        val students: LinearLayout = v.findViewById(R.id.studentsContainer)
     }
 
     override fun onCreateViewHolder(p: ViewGroup, t: Int): VH =
@@ -1020,25 +1306,35 @@ class LessonsAdapterNew(
         h.name.text = i.title
         h.name.setTextColor(UiKit.textMain(ctx))
 
+        val many = i.isGroup || i.participants.size > 1
         val sub = buildString {
             if (i.subtitle.isNotBlank()) append(i.subtitle)
-            if (i.isGroup && i.priceTotal > 0) {
+            if (many && i.priceTotal > 0) {
                 if (isNotEmpty()) append(" · ")
-                append(UiKit.money(i.priceTotal))
+                append("Итого: ${UiKit.money(i.priceTotal)}")
             }
         }
         if (sub.isNotBlank()) {
             h.group.visibility = View.VISIBLE
             h.group.text = sub
             h.group.setTextColor(
-                if (i.isGroup) androidx.core.content.ContextCompat.getColor(ctx, R.color.group_accent)
+                if (many) androidx.core.content.ContextCompat.getColor(ctx, R.color.group_accent)
                 else UiKit.textHint(ctx)
             )
         } else h.group.visibility = View.GONE
 
+        // каждый ученик группы — отдельной строкой со своей кнопкой оплаты
+        LessonStudentRows.bind(
+            container = h.students,
+            participants = i.participants,
+            showPay = i.status != 2 && i.status != 4,
+            alwaysShow = false,
+            onPay = { p -> onPayStudent(i, p) }
+        )
+
         val bg = when {
             movingId == i.id -> androidx.core.content.ContextCompat.getColor(ctx, R.color.status_warn_bg)
-            i.isGroup -> UiKit.groupBg(ctx)
+            many -> UiKit.groupBg(ctx)
             else -> UiKit.surface(ctx)
         }
         h.card.setCardBackgroundColor(bg)

@@ -172,7 +172,53 @@ class StatsFragment : Fragment() {
             val sorted = filtered.sortedWith(
                 compareByDescending<LessonEntity> { it.date }.thenByDescending { it.time }
             )
-            recyclerFinanceLessons?.adapter = FinanceLessonsAdapter(sorted, map) { showFinanceLessonMenu(it, map) }
+
+            // участники: имя + ЛИЧНАЯ цена + оплачено ли именно это занятие
+            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
+            val paid = LessonPayments.paidMap(db, sorted)
+            val parts = HashMap<Long, List<LessonParticipant>>()
+            sorted.forEach { l ->
+                parts[l.id] = l.getStudentIdList().mapNotNull { sid ->
+                    val s = map[sid] ?: return@mapNotNull null
+                    LessonParticipant(
+                        studentId = sid,
+                        name = s.fullName(),
+                        price = PriceManager.lessonPriceForStudent(db, l, sid),
+                        paid = paid.containsKey(LessonPayments.key(l.id, sid)),
+                        frozen = s.isFrozen(todayStr)
+                    )
+                }
+            }
+
+            recyclerFinanceLessons?.adapter = FinanceLessonsAdapter(sorted, map, parts,
+                onTogglePay = { l, p -> toggleFinancePay(l, p) }) { showFinanceLessonMenu(it, map) }
+        }
+    }
+
+    /** Кнопка у ученика: оплатить/снять оплату за ЭТО занятие. Без диалогов. */
+    private fun toggleFinancePay(l: LessonEntity, p: LessonParticipant) {
+        lifecycleScope.launch {
+            if (l.status == 2 || l.isPersonalEvent()) {
+                Toast.makeText(context, "Это занятие не тарифицируется", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val lesson = db.lessonDao().getById(l.id) ?: return@launch
+            val student = db.studentDao().getStudentById(p.studentId) ?: return@launch
+            val nowPaid = LessonPayments.toggle(db, lesson, student)
+            TodayWidgetProvider.refreshAll(requireContext())
+            Toast.makeText(context,
+                if (nowPaid) "${student.fullName()}: оплачено ${UiKit.money(p.price)}"
+                else "${student.fullName()}: оплата снята",
+                Toast.LENGTH_SHORT).show()
+            loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
+            UndoHelper.snackbar(requireActivity(),
+                if (nowPaid) "Оплата записана" else "Оплата снята") {
+                lifecycleScope.launch {
+                    LessonPayments.toggle(db, lesson, student)
+                    TodayWidgetProvider.refreshAll(requireContext())
+                    loadFinanceLessons(); loadBalanceScreen(); loadStatsScreen()
+                }
+            }
         }
     }
 
@@ -459,6 +505,8 @@ class StatsFragment : Fragment() {
 class FinanceLessonsAdapter(
     private val lessons: List<LessonEntity>,
     private val studentMap: Map<Long, StudentEntity>,
+    private val participantsMap: Map<Long, List<LessonParticipant>> = emptyMap(),
+    private val onTogglePay: (LessonEntity, LessonParticipant) -> Unit = { _, _ -> },
     private val onClick: (LessonEntity) -> Unit
 ) : RecyclerView.Adapter<FinanceLessonsAdapter.ViewHolder>() {
 
@@ -468,6 +516,7 @@ class FinanceLessonsAdapter(
         val time: TextView = view.findViewById(R.id.tvLessonTimeFinance)
         val amount: TextView = view.findViewById(R.id.tvLessonAmount)
         val btn: Button = view.findViewById(R.id.btnLessonActionFinance)
+        val students: LinearLayout = view.findViewById(R.id.financeStudentsContainer)
     }
 
     override fun onCreateViewHolder(p: ViewGroup, t: Int): ViewHolder =
@@ -476,16 +525,27 @@ class FinanceLessonsAdapter(
     override fun onBindViewHolder(h: ViewHolder, pos: Int) {
         val l = lessons[pos]
         val participants = l.getStudentIdList().mapNotNull { studentMap[it] }
+        val parts = participantsMap[l.id].orEmpty()
+        val many = l.isGroup || parts.size > 1
+
         h.name.text = when {
+            l.isPersonalEvent() -> "🔒 Личное событие"
             participants.isEmpty() -> "—"
-            l.isGroup -> l.groupName?.takeIf { it.isNotBlank() } ?: "Групповое занятие"
+            many -> l.groupName?.takeIf { it.isNotBlank() } ?: "Группа (${parts.size})"
             else -> participants.first().fullName()
         }
-        h.time.text = "${UiKit.humanDate(l.date)} · ${l.time} · ${l.durationMinutes} мин"
+
+        val paidCount = parts.count { it.paid }
+        h.time.text = buildString {
+            append("${UiKit.humanDate(l.date)} · ${l.time} · ${l.durationMinutes} мин")
+            if (parts.isNotEmpty() && l.status != 2) append(" · оплачено $paidCount/${parts.size}")
+        }
+
         val price = if (l.priceAtDate > 0) l.priceAtDate
-        else if (l.isGroup) participants.sumOf { it.effectiveGroupPrice() }
+        else if (many) participants.sumOf { it.effectiveGroupPrice() }
         else participants.firstOrNull()?.pricePerLesson ?: 0.0
         h.amount.text = UiKit.money(price)
+
         when (l.status) {
             1 -> {
                 h.btn.text = "ПРОВЕДЕНО"
@@ -510,6 +570,17 @@ class FinanceLessonsAdapter(
                 h.badge.visibility = View.GONE
             }
         }
+
+        // каждый ученик — отдельной строкой: имя, личная цена, кнопка оплаты
+        LessonStudentRows.bind(
+            container = h.students,
+            participants = parts,
+            showPay = l.status != 2 && !l.isPersonalEvent(),
+            alwaysShow = true,
+            showNames = many,
+            onPay = { p -> onTogglePay(l, p) }
+        )
+
         h.itemView.setOnClickListener { onClick(l) }
         h.btn.setOnClickListener { onClick(l) }
     }

@@ -4,101 +4,116 @@
     android:id="@+id/cardLesson"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="16dp"
+    android:layout_marginHorizontal="12dp"
     android:layout_marginVertical="6dp"
     app:cardCornerRadius="16dp"
     app:cardElevation="2dp"
-    app:cardBackgroundColor="#FFFFFF">
+    app:cardBackgroundColor="@color/card_background">
 
     <LinearLayout
         android:id="@+id/rootLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="16dp"
-        android:gravity="center_vertical">
+        android:orientation="vertical"
+        android:padding="14dp">
 
-        <!-- Время и длительность -->
+        <!-- ШАПКА: время · название/статус · кнопка статуса -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:id="@+id/lessonHeaderRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:minWidth="60dp"
+                android:layout_marginEnd="10dp">
+
+                <TextView
+                    android:id="@+id/tvLessonTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="18:00"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:singleLine="true"
+                    android:textColor="@color/accent" />
+
+                <TextView
+                    android:id="@+id/tvLessonDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="60 мин"
+                    android:textSize="12sp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvStudentName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Ученик"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/tvLessonStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Запланировано"
+                    android:textSize="13sp"
+                    android:textColor="@color/status_warn_text"
+                    android:layout_marginTop="2dp" />
+
+                <TextView
+                    android:id="@+id/tvGroupName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:visibility="gone"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnLessonAction"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="66dp"
+                android:text="ПЛАН"
+                android:textSize="12sp"
+                android:textColor="#FFFFFF"
+                android:backgroundTint="@color/accent"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="8dp"
+                android:layout_marginStart="8dp" />
+        </LinearLayout>
+
+        <!-- УЧАСТНИКИ: на всю ширину карточки, каждый с новой строки -->
+        <LinearLayout
+            android:id="@+id/studentsContainer"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:gravity="center"
-            android:minWidth="72dp"
-            android:layout_marginEnd="14dp">
-
-            <TextView
-                android:id="@+id/tvLessonTime"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="18:00"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:textColor="#1976D2" />
-
-            <TextView
-                android:id="@+id/tvLessonDuration"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="60 мин"
-                android:textSize="13sp"
-                android:textColor="#8FA6BC"
-                android:layout_marginTop="2dp" />
-        </LinearLayout>
-
-        <!-- Информация -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvStudentName"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Ученик"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                android:textColor="#0D2B45"
-                android:maxLines="2"
-                android:ellipsize="end" />
-
-            <TextView
-                android:id="@+id/tvLessonStatus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Запланировано"
-                android:textSize="14sp"
-                android:textColor="#EF8C00"
-                android:layout_marginTop="3dp" />
-
-            <TextView
-                android:id="@+id/tvGroupName"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text=""
-                android:textSize="13sp"
-                android:textColor="#8FA6BC"
-                android:maxLines="2"
-                android:ellipsize="end"
-                android:visibility="gone"
-                android:layout_marginTop="2dp" />
-        </LinearLayout>
-
-        <!-- Кнопка статуса -->
-        <Button
-            android:id="@+id/btnLessonAction"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:minWidth="76dp"
-            android:text="ПЛАН"
-            android:textSize="13sp"
-            android:textColor="#FFFFFF"
-            android:backgroundTint="#1976D2"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:paddingHorizontal="12dp"
-            android:layout_marginStart="10dp" />
+            android:visibility="gone" />
     </LinearLayout>
 </androidx.cardview.widget.CardView>

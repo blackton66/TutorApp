@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="16dp"
+    android:layout_marginHorizontal="12dp"
     android:layout_marginVertical="6dp"
     app:cardCornerRadius="16dp"
     app:cardElevation="2dp"
@@ -12,69 +12,85 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="16dp"
-        android:gravity="center_vertical">
+        android:orientation="vertical"
+        android:padding="14dp">
 
+        <!-- ШАПКА ЗАНЯТИЯ -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-            <TextView
-                android:id="@+id/tvStudentNameFinance"
-                android:layout_width="match_parent"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="Ученик"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                android:textColor="@color/text_primary"
-                android:maxLines="2"
-                android:ellipsize="end" />
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvStudentNameFinance"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Ученик"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/tvLessonTimeFinance"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="17.11.2026 · 18:00 · 60 мин"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="3dp" />
+
+                <TextView
+                    android:id="@+id/tvLessonBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="12sp"
+                    android:textColor="@color/status_danger_text"
+                    android:visibility="gone"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/tvLessonTimeFinance"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="17.11.2026 · 18:00 · 60 мин"
-                android:textSize="13sp"
-                android:textColor="@color/text_secondary"
-                android:layout_marginTop="3dp" />
-
-            <TextView
-                android:id="@+id/tvLessonBadge"
+                android:id="@+id/tvLessonAmount"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text=""
-                android:textSize="12sp"
-                android:textColor="#D32F2F"
-                android:visibility="gone"
-                android:layout_marginTop="2dp" />
+                android:text="1000 ₽"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:layout_marginStart="8dp" />
+
+            <Button
+                android:id="@+id/btnLessonActionFinance"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="86dp"
+                android:text="ПЛАН"
+                android:textSize="11sp"
+                android:textColor="#FFFFFF"
+                android:backgroundTint="#EF8C00"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="8dp"
+                android:layout_marginStart="8dp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvLessonAmount"
-            android:layout_width="wrap_content"
+        <!-- УЧАСТНИКИ: имя + личная цена + кнопка оплаты -->
+        <LinearLayout
+            android:id="@+id/financeStudentsContainer"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="1000 ₽"
-            android:textSize="17sp"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary"
-            android:layout_marginStart="8dp" />
-
-        <Button
-            android:id="@+id/btnLessonActionFinance"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:minWidth="90dp"
-            android:text="ПЛАН"
-            android:textSize="12sp"
-            android:textColor="#FFFFFF"
-            android:backgroundTint="#EF8C00"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:paddingHorizontal="10dp"
-            android:layout_marginStart="10dp" />
+            android:orientation="vertical"
+            android:visibility="gone" />
     </LinearLayout>
 </androidx.cardview.widget.CardView>
