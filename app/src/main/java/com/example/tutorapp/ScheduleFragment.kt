@@ -87,6 +87,9 @@ class ScheduleFragment : Fragment() {
     private val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     companion object {
+        /** окно ленты дней в каждую сторону от выбранной даты */
+        private const val DAY_WINDOW = 120
+
         fun today(): String =
             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
     }
@@ -163,6 +166,9 @@ class ScheduleFragment : Fragment() {
             monthCursor.add(Calendar.MONTH, 1); renderMonth()
         }
 
+        // долгий тап по дате — вернуться к сегодня
+        tvDateTitle.setOnLongClickListener { selectDate(today()); true }
+
         fabAdd.setOnClickListener { openEditor(-1L) }
         parentFragmentManager.setFragmentResultListener(
             LessonEditorDialog.TAG, viewLifecycleOwner
@@ -217,9 +223,11 @@ class ScheduleFragment : Fragment() {
             try {
                 if (!isAdded) return@launch
                 BalanceCalculator.unfreezeExpired(db)
+                // занятие считается проведённым по окончании — доводим статусы
+                conductFinished()
                 BalanceCalculator.recalculateAll(db)
-                val from = shiftDate(today(), -60)
-                val to = shiftDate(today(), 120)
+                val from = shiftDate(selectedDate, -DAY_WINDOW)
+                val to = shiftDate(selectedDate, DAY_WINDOW)
                 lessonsMap = db.lessonDao().getRange(from, to).groupBy { it.date }
                 studentsMap = db.studentDao().getAllStudents().first().associateBy { it.id }
                 buildDayStrip(); renderMonth(); renderLessons(); renderWeek()
@@ -233,6 +241,59 @@ class ScheduleFragment : Fragment() {
         val cal = Calendar.getInstance().apply { time = fmt.parse(date) ?: java.util.Date() }
         cal.add(Calendar.DAY_OF_YEAR, days)
         return fmt.format(cal.time)
+    }
+
+    // ==================== АВТОПРОВЕДЕНИЕ ПО ОКОНЧАНИИ ====================
+
+    private fun lessonStartMillis(l: LessonEntity): Long = try {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("${l.date} ${l.time}")?.time ?: 0L
+    } catch (e: Exception) {
+        0L
+    }
+
+    /** Оплата доступна с момента начала занятия. */
+    private fun lessonStarted(l: LessonEntity): Boolean =
+        System.currentTimeMillis() >= lessonStartMillis(l)
+
+    private fun payStartLabel(l: LessonEntity): String =
+        if (l.date == today()) "Оплата откроется в ${l.time}"
+        else "Оплата откроется ${UiKit.humanDate(l.date)} в ${l.time}"
+
+    /**
+     * Занятие из расписания по окончании считается проведённым.
+     * Исключения оформляются через «Пропуск (причина)»: уважительная — не списывается.
+     * Ручная кнопка «Провести занятие» больше не нужна.
+     */
+    private suspend fun conductFinished() {
+        val now = System.currentTimeMillis()
+        val candidates = db.lessonDao().getFinishedPlanned(today())
+        var count = 0
+        candidates.forEach { l ->
+            if (l.isPersonalEvent()) return@forEach
+            val ids = l.getStudentIdList()
+            if (ids.isEmpty()) return@forEach
+            val end = lessonStartMillis(l) + l.durationMinutes * 60_000L
+            if (end <= 0L || now < end) return@forEach
+
+            val price = if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l)
+            // личные причины пропуска сохраняем, старую общую строку убираем
+            val saved = l.copy(
+                status = 1, priceAtDate = price,
+                note = MissReasons.stripLegacy(l.note), updatedAt = nowIso()
+            )
+            db.lessonDao().updateLesson(saved)
+            SyncQueueManager.enqueueLesson(db, saved)
+            ids.forEach { sid ->
+                db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
+            }
+            NotificationHelper.markNotified(requireContext(), l.id)
+            JournalManager.autoSendIfNeeded(requireContext(), db, saved)
+            count++
+        }
+        if (count > 0) {
+            TodayWidgetProvider.refreshAll(requireContext())
+            Toast.makeText(context, "Проведено по расписанию: $count", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun renderWeek() {
@@ -330,22 +391,6 @@ class ScheduleFragment : Fragment() {
         }
     }
 
-    // ==================== НАЧАЛО ЗАНЯТИЯ / ДОСТУП К ОПЛАТЕ ====================
-
-    private fun lessonStartMillis(l: LessonEntity): Long = try {
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("${l.date} ${l.time}")?.time ?: 0L
-    } catch (e: Exception) {
-        0L
-    }
-
-    /** Оплата доступна с момента начала занятия. */
-    private fun lessonStarted(l: LessonEntity): Boolean =
-        System.currentTimeMillis() >= lessonStartMillis(l)
-
-    private fun payStartLabel(l: LessonEntity): String =
-        if (l.date == today()) "Оплата откроется в ${l.time}"
-        else "Оплата откроется ${UiKit.humanDate(l.date)} в ${l.time}"
-
     private suspend fun toViewItem(
         l: LessonEntity,
         paid: Map<String, PaymentEntity>
@@ -400,10 +445,14 @@ class ScheduleFragment : Fragment() {
         )
     }
 
+    /** Лента дней: ±DAY_WINDOW вокруг выбранной даты — крутится и назад, и вперёд. */
     private fun buildDayStrip() {
         dayItems.clear()
-        val cal = Calendar.getInstance()
-        for (i in 0 until 90) {
+        val cal = Calendar.getInstance().apply {
+            time = fmt.parse(selectedDate) ?: java.util.Date()
+            add(Calendar.DAY_OF_YEAR, -DAY_WINDOW)
+        }
+        repeat(DAY_WINDOW * 2 + 1) {
             val ds = fmt.format(cal.time)
             val dn = when (cal.get(Calendar.DAY_OF_WEEK)) {
                 Calendar.MONDAY -> "Пн"; Calendar.TUESDAY -> "Вт"; Calendar.WEDNESDAY -> "Ср"
@@ -418,7 +467,19 @@ class ScheduleFragment : Fragment() {
         }
         recyclerDays.adapter = CalendarDayAdapter(dayItems, movingLessonId != null,
             onClick = { onDayTapped(it.date) }, onLongClick = { onDayTapped(it.date) })
-        recyclerDays.scrollToPosition(dayItems.indexOfFirst { it.date == selectedDate }.coerceAtLeast(0))
+        centerSelectedDay()
+    }
+
+    /** Ставим выбранный день в центр ленты. */
+    private fun centerSelectedDay() {
+        val idx = dayItems.indexOfFirst { it.date == selectedDate }
+        if (idx < 0) return
+        recyclerDays.post {
+            if (!isAdded) return@post
+            val lm = recyclerDays.layoutManager as? LinearLayoutManager ?: return@post
+            val offset = (recyclerDays.width / 2) - UiKit.dp(requireContext(), 30)
+            lm.scrollToPositionWithOffset(idx, offset.coerceAtLeast(0))
+        }
     }
 
     private fun onDayTapped(date: String) {
@@ -429,14 +490,26 @@ class ScheduleFragment : Fragment() {
 
     private fun selectDate(date: String) {
         selectedDate = date
-        dayItems.forEachIndexed { i, item -> dayItems[i] = item.copy(isSelected = item.date == date) }
-        recyclerDays.adapter?.notifyDataSetChanged()
         val p = date.split("-")
-        if (monthCursor.get(Calendar.YEAR) != p[0].toInt() ||
-            monthCursor.get(Calendar.MONTH) != p[1].toInt() - 1
+        if (p.size == 3 &&
+            (monthCursor.get(Calendar.YEAR) != p[0].toInt() ||
+                    monthCursor.get(Calendar.MONTH) != p[1].toInt() - 1)
         ) {
             monthCursor.set(p[0].toInt(), p[1].toInt() - 1, 1)
         }
+        if (dayItems.none { it.date == date }) {
+            // дата вне окна — перестраиваем ленту вокруг неё
+            lifecycleScope.launch {
+                lessonsMap = db.lessonDao()
+                    .getRange(shiftDate(date, -DAY_WINDOW), shiftDate(date, DAY_WINDOW))
+                    .groupBy { it.date }
+                buildDayStrip(); renderMonth(); renderLessons()
+            }
+            return
+        }
+        dayItems.forEachIndexed { i, item -> dayItems[i] = item.copy(isSelected = item.date == date) }
+        recyclerDays.adapter?.notifyDataSetChanged()
+        centerSelectedDay()
         renderMonth(); renderLessons()
     }
 
@@ -603,40 +676,47 @@ class ScheduleFragment : Fragment() {
         }
     }
 
+    // ==================== АДАПТИВНОЕ МЕНЮ ====================
+
     private fun showLessonMenu(item: LessonViewItem) {
         if (movingLessonId != null) {
             Toast.makeText(context, "Сначала завершите или отмените перенос", Toast.LENGTH_SHORT).show()
             return
         }
+        val personal = item.status == 4
         val many = item.isGroup || item.studentIds.size > 1
         val actions = mutableListOf<StudentMenuPopup.Item>()
-        actions.add(StudentMenuPopup.Item("Провести занятие", android.R.drawable.ic_menu_agenda) { markConducted(item) })
+
         actions.add(StudentMenuPopup.Item("Редактировать", android.R.drawable.ic_menu_edit) { openEditor(item.id) })
         actions.add(StudentMenuPopup.Item("Перенести на другой день", android.R.drawable.ic_menu_directions) { startMove(item) })
 
-        if (item.status != 4 && item.studentIds.isNotEmpty()) {
-            actions.add(StudentMenuPopup.Item("Состав занятия (ученики)", android.R.drawable.ic_menu_myplaces) { editGroupMembers(item) })
-            actions.add(StudentMenuPopup.Item(
-                if (many) "Пропуск ученика (причина)" else "Отметить пропуск (причина)",
-                android.R.drawable.ic_menu_help) { markMissedFlow(item) })
-        }
-        // оплата — только построчно по ученику; массовая оплата группе удалена
-        if (!many && item.status != 4) {
-            actions.add(StudentMenuPopup.Item("Пополнить баланс (абонемент)", android.R.drawable.ic_input_add) { paySingle(item) })
-            val sid = item.studentIds.firstOrNull()
-            if (sid != null && AppSettings.waitlistEnabled(requireContext())) {
-                actions.add(StudentMenuPopup.Item("Лист ожидания ученика", android.R.drawable.ic_menu_recent_history) {
-                    lifecycleScope.launch {
-                        db.studentDao().getStudentById(sid)?.let { s ->
-                            WaitlistManager.showForStudent(requireContext(), db, s) { reload() }
+        if (!personal && item.studentIds.isNotEmpty()) {
+            if (many) {
+                // группа: состав + пропуск конкретного ученика
+                actions.add(StudentMenuPopup.Item("Состав занятия (ученики)", android.R.drawable.ic_menu_myplaces) { editGroupMembers(item) })
+                actions.add(StudentMenuPopup.Item("Пропуск ученика (причина)", android.R.drawable.ic_menu_help) { markMissedFlow(item) })
+            } else {
+                // соло: состава нет, оплата построчно, абонемент — по желанию
+                actions.add(StudentMenuPopup.Item("Отметить пропуск (причина)", android.R.drawable.ic_menu_help) { markMissedFlow(item) })
+                actions.add(StudentMenuPopup.Item("Пополнить баланс (абонемент)", android.R.drawable.ic_input_add) { paySingle(item) })
+                val sid = item.studentIds.firstOrNull()
+                if (sid != null && AppSettings.waitlistEnabled(requireContext())) {
+                    actions.add(StudentMenuPopup.Item("Лист ожидания ученика", android.R.drawable.ic_menu_recent_history) {
+                        lifecycleScope.launch {
+                            db.studentDao().getStudentById(sid)?.let { s ->
+                                WaitlistManager.showForStudent(requireContext(), db, s) { reload() }
+                            }
                         }
-                    }
-                })
+                    })
+                }
             }
+            actions.add(StudentMenuPopup.Item("Отменить занятие", android.R.drawable.ic_menu_close_clear_cancel) { cancelLesson(item) })
         }
-        actions.add(StudentMenuPopup.Item("Отменить занятие", android.R.drawable.ic_menu_close_clear_cancel) { cancelLesson(item) })
+
         actions.add(StudentMenuPopup.Item("Копировать на дату...", android.R.drawable.ic_menu_set_as) { copyToDate(item) })
-        actions.add(StudentMenuPopup.Item("Вернуть в план", android.R.drawable.ic_menu_revert) { setStatus(item, 0) })
+        if (!personal && item.status != 0) {
+            actions.add(StudentMenuPopup.Item("Вернуть в план", android.R.drawable.ic_menu_revert) { setStatus(item, 0) })
+        }
         actions.add(StudentMenuPopup.Item("Удалить занятие", android.R.drawable.ic_menu_delete, danger = true) { deleteLesson(item) })
 
         val title = buildString {
@@ -644,66 +724,15 @@ class ScheduleFragment : Fragment() {
             if (item.subtitle.isNotBlank()) append("\n").append(item.subtitle)
             if (item.priceTotal > 0) append("\nСтоимость: ${UiKit.money(item.priceTotal)}")
             if (item.cancelReason.isNotBlank()) append("\nПропуски: ${item.cancelReason}")
-            if (many) append("\nОплата и пропуск — по строке ученика")
+            if (!personal) append(
+                if (many) "\nОплата и пропуск — по строке ученика"
+                else "\nПроводится автоматически по окончании"
+            )
         }
         StudentMenuPopup.show(requireContext(), recyclerLessons, title, actions)
     }
 
     private suspend fun findLesson(id: Long): LessonEntity? = db.lessonDao().getById(id)
-
-    private fun markConducted(item: LessonViewItem) {
-        lifecycleScope.launch {
-            val l = findLesson(item.id) ?: return@launch
-            val participants = l.getStudentIdList().mapNotNull { db.studentDao().getStudentById(it) }
-            val frozen = participants.filter { it.isFrozen(today()) }
-            if (frozen.isNotEmpty()) {
-                AlertDialog.Builder(requireContext())
-                    .setTitle("Абонемент заморожен")
-                    .setMessage("Заморожены: ${frozen.joinToString(", ") { it.fullName() }}\n\nПровести и списать?")
-                    .setPositiveButton("Провести и списать") { _, _ -> doConduct(l) }
-                    .setNegativeButton("Отмена", null).show()
-            } else doConduct(l)
-        }
-    }
-
-    private fun doConduct(l: LessonEntity) {
-        lifecycleScope.launch {
-            val prev = l.status
-            // фиксируем стоимость на дату занятия
-            val price = if (l.priceAtDate > 0) l.priceAtDate else PriceManager.lessonPrice(db, l)
-            // личные пропуски участников сохраняем, старую общую строку убираем
-            val saved = l.copy(
-                status = 1, priceAtDate = price,
-                note = MissReasons.stripLegacy(l.note), updatedAt = nowIso()
-            )
-            db.lessonDao().updateLesson(saved)
-            SyncQueueManager.enqueueLesson(db, saved)
-            l.getStudentIdList().forEach { sid ->
-                db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
-            }
-            JournalManager.autoSendIfNeeded(requireContext(), db, saved)
-            val msg = l.getStudentIdList().mapNotNull { sid ->
-                db.studentDao().getStudentById(sid)?.let { s ->
-                    val rem = s.remainingLessons()
-                    "${s.fullName()}: " + if (rem >= 0) "остаток $rem" else "долг ${-rem}"
-                }
-            }.joinToString("\n")
-            Toast.makeText(context, "Проведено\n$msg", Toast.LENGTH_LONG).show()
-            TodayWidgetProvider.refreshAll(requireContext())
-            reload()
-            UndoHelper.snackbar(requireActivity(), "Занятие проведено") {
-                lifecycleScope.launch {
-                    val back = l.copy(status = prev, updatedAt = nowIso())
-                    db.lessonDao().updateLesson(back)
-                    SyncQueueManager.enqueueLesson(db, back)
-                    l.getStudentIdList().forEach { sid ->
-                        db.studentDao().getStudentById(sid)?.let { BalanceCalculator.recalculate(db, it) }
-                    }
-                    reload()
-                }
-            }
-        }
-    }
 
     // ==================== ПРОПУСК КОНКРЕТНОГО УЧЕНИКА ====================
 
@@ -922,12 +951,8 @@ class ScheduleFragment : Fragment() {
         lifecycleScope.launch {
             val l = findLesson(item.id) ?: return@launch
             val prev = l.status
-            // возврат в план снимает все причины; проведение — только старую общую
-            val note = when (status) {
-                0 -> MissReasons.strip(l.note)
-                1 -> MissReasons.stripLegacy(l.note)
-                else -> l.note
-            }
+            // возврат в план снимает все причины пропуска
+            val note = if (status == 0) MissReasons.strip(l.note) else MissReasons.stripLegacy(l.note)
             val saved = l.copy(status = status, note = note, updatedAt = nowIso())
             db.lessonDao().updateLesson(saved)
             SyncQueueManager.enqueueLesson(db, saved)
@@ -1484,7 +1509,7 @@ class LessonsAdapterNew(
         h.root.setBackgroundColor(Color.TRANSPARENT)
         h.root.alpha = if (movingId != null && movingId != i.id) 0.5f else 1f
 
-        // статус — только текстом, кнопки-плашки больше нет
+        // статус — только текстом, кнопки-плашки нет
         when (i.status) {
             1 -> {
                 h.status.text = "Проведено"
